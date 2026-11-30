@@ -1,20 +1,22 @@
 import { Suspense } from "react";
 import { PanelShell } from "@/components/site/panel-shell";
+import type { PanelNavItem } from "@/components/site/panel-nav";
 import { Select } from "@/components/ui/primitives";
 import { getActiveMembership, getCurrentUser } from "@/server/auth/current";
 import { switchOrganizationAction } from "@/features/organizer/actions";
 
-const NAV: [string, string][] = [
-  ["/organizador", "Visão geral"],
-  ["/organizador/eventos", "Eventos"],
-  ["/organizador/equipe", "Equipe"],
-  ["/organizador/vendas", "Vendas e repasses"],
-  ["/organizador/reembolsos", "Reembolsos"],
-  ["/organizador/cupons", "Cupons"],
-  ["/organizador/participantes", "Participantes"],
-  ["/organizador/configuracoes", "Configurações"],
-  ["/organizador/organizacoes", "Organizações"],
-  ["/check-in", "Check-in"],
+// Grupos pelo que o organizador faz: o evento em si, o dinheiro e a organização.
+const NAV: PanelNavItem[] = [
+  { href: "/organizador", label: "Visão geral", icon: "dashboard" },
+  { href: "/organizador/eventos", label: "Eventos", icon: "calendar", group: "Eventos" },
+  { href: "/organizador/participantes", label: "Participantes", icon: "userCheck", group: "Eventos" },
+  { href: "/organizador/cupons", label: "Cupons", icon: "percent", group: "Eventos" },
+  { href: "/check-in", label: "Check-in", icon: "scan", group: "Eventos" },
+  { href: "/organizador/vendas", label: "Vendas e repasses", icon: "wallet", group: "Vendas e financeiro" },
+  { href: "/organizador/reembolsos", label: "Reembolsos", icon: "undo", group: "Vendas e financeiro" },
+  { href: "/organizador/equipe", label: "Equipe", icon: "users", group: "Organização" },
+  { href: "/organizador/organizacoes", label: "Organizações", icon: "building", group: "Organização" },
+  { href: "/organizador/configuracoes", label: "Configurações", icon: "settings", group: "Organização" },
 ];
 
 export default function OrganizerLayout({ children }: LayoutProps<"/organizador">) {
@@ -23,9 +25,12 @@ export default function OrganizerLayout({ children }: LayoutProps<"/organizador"
       title="Organizador"
       nav={NAV}
       aside={
-        <Suspense fallback={null}>
-          <OrgSwitcher />
-        </Suspense>
+        // Recolhido (só ícones), o seletor de organização some; volta ao expandir.
+        <div className="lg:group-data-[collapsed=true]/panel:hidden">
+          <Suspense fallback={null}>
+            <OrgSwitcher />
+          </Suspense>
+        </div>
       }
     >
       {children}
