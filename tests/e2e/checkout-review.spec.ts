@@ -168,8 +168,9 @@ test("first purchase preserves anonymous cart, verifies email, collects identity
   await page
     .getByRole("button", { name: "Salvar dados e voltar à revisão" })
     .click();
+  // Só no conteúdo: o nome também aparece no cabeçalho do menu da conta.
   await expect(
-    page.getByText("Pessoa Nome Corrigido", { exact: true }),
+    page.locator("main").getByText("Pessoa Nome Corrigido", { exact: true }),
   ).toBeVisible();
   await page
     .getByRole("button", { name: "Editar endereço", exact: true })

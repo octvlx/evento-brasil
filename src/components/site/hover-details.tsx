@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 
 /**
  * <details> que também abre com o mouse em cima e recolhe ao sair (com uma pequena
  * folga para o mouse atravessar até o menu). Toque e teclado seguem o comportamento
  * nativo: tocar/Enter no resumo abre e fecha. Aberto, fecha com Esc (devolvendo o foco
- * ao resumo), com clique/toque fora dele e quando o foco sai dele pelo teclado.
+ * ao resumo), com clique/toque fora dele, quando o foco sai dele pelo teclado, ao clicar
+ * num link dele e ao mudar de página (o header não remonta entre páginas).
+ * Precisa de Suspense em volta (usePathname é dado de runtime).
  */
 export function HoverDetails({ className, children, closeDelayMs = 200 }: { className?: string; children: React.ReactNode; closeDelayMs?: number }) {
   const ref = useRef<HTMLDetailsElement>(null);
@@ -16,6 +19,11 @@ export function HoverDetails({ className, children, closeDelayMs = 200 }: { clas
   const setOpen = (next: boolean) => {
     if (ref.current) ref.current.open = next;
   };
+  const pathname = usePathname();
+
+  useEffect(() => {
+    if (ref.current) ref.current.open = false;
+  }, [pathname]);
 
   useEffect(() => {
     if (!open) return;
@@ -61,6 +69,11 @@ export function HoverDetails({ className, children, closeDelayMs = 200 }: { clas
         pointer.current = e.pointerType;
       }}
       onClick={(e) => {
+        // Link do menu: fecha já (a página nova pode demorar, e o menu não deve ficar por cima).
+        if ((e.target as Element).closest("a[href]")) {
+          setOpen(false);
+          return;
+        }
         // Com o mouse o menu já abriu ao passar por cima: o clique no resumo não o fecha.
         const onSummary = (e.target as Element).closest("summary");
         if (onSummary && e.detail > 0 && pointer.current === "mouse") {
