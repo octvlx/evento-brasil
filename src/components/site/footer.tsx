@@ -3,8 +3,12 @@ import { CANCEL_HELP_HREF, PUBLISH_EVENT_INFO_HREF } from "@/lib/help-links";
 import { BRAND } from "@/lib/brand";
 import { Logo } from "./logo";
 import { ConsentPreferencesButton } from "@/features/tracking/ad-tracking";
+import { getPaymentAdapter } from "@/server/payments";
 
 export function SiteFooter() {
+  // O aviso de ambiente de teste só aparece com o pagamento simulado (desenvolvimento,
+  // preview). Em produção, com o Mercado Pago, ele dizia ao comprador que tudo era fictício.
+  const simulated = getPaymentAdapter().isSimulated;
   return (
     <footer className="mt-20 print:hidden bg-night pb-24 text-white md:pb-0">
       <div className="mx-auto grid max-w-7xl gap-10 px-4 py-12 sm:px-6 md:grid-cols-4">
@@ -42,7 +46,7 @@ export function SiteFooter() {
       </div>
       <div className="border-t border-white/10">
         <p className="mx-auto max-w-7xl px-4 py-5 text-xs text-white/60 sm:px-6">
-          © {BRAND.name}. Ambiente de desenvolvimento — eventos e pagamentos exibidos são fictícios.
+          © {BRAND.name}.{simulated && " Ambiente de desenvolvimento — eventos e pagamentos exibidos são fictícios."}
         </p>
       </div>
     </footer>
