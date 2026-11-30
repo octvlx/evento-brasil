@@ -143,6 +143,7 @@ test("celular: lupa abre a busca, Entrar e Criar conta continuam, sem rolagem ho
   // Na página de resultados, no celular, o campo fica no corpo da página.
   await expect(homeSearch(page)).toHaveValue("jazz em Rio de Janeiro");
   await page.getByRole("button", { name: "Abrir busca" }).click();
-  await page.getByRole("button", { name: "Fechar busca" }).click();
+  await page.locator("#busca-mobile").getByRole("button", { name: "Cancelar" }).click();
+  await expect(page.getByRole("button", { name: "Abrir busca" })).toBeFocused();
   await expect(page.locator("#busca-mobile")).toHaveCount(0);
 });
