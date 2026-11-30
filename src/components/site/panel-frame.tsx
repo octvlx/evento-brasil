@@ -1,15 +1,16 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { usePathname } from "next/navigation";
 import { ChevronDown, Menu, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /**
  * Moldura dos painéis. Desktop (lg): barra lateral fixa que recolhe para uma faixa de ícones
  * (o estado dura enquanto se navega no painel, porque o layout não remonta). Celular: um botão
- * "Menu" abre o menu do painel por cima do conteúdo; fecha ao navegar, com Esc ou toque fora.
- * O conteúdo do menu e da página vem do servidor (`sidebar` e `children`).
+ * "Menu" abre o menu do painel por cima do conteúdo; fecha ao clicar num link dele, com Esc,
+ * toque fora ou voltar do navegador. O conteúdo do menu e da página vem do servidor.
+ * Sem usePathname: este componente envolve a página inteira, fora de qualquer Suspense
+ * (com Cache Components, dado de runtime ali quebra o pré-render).
  */
 export function PanelFrame({
   title,
@@ -22,17 +23,14 @@ export function PanelFrame({
   sidebar: React.ReactNode;
   children: React.ReactNode;
 }) {
-  const pathname = usePathname();
   const id = useId();
   const aside = useRef<HTMLElement>(null);
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
-  // Celular: aberto só na página em que foi aberto (navegar fecha).
-  const [openFor, setOpenFor] = useState<string | null>(null);
-  const open = openFor === pathname;
+  const [open, setOpen] = useState(false);
 
   useEffect(() => {
     if (!open) return;
-    const close = () => setOpenFor(null);
+    const close = () => setOpen(false);
     const onPointerDown = (e: PointerEvent) => {
       if (aside.current && !aside.current.contains(e.target as Node)) close();
     };
@@ -43,9 +41,11 @@ export function PanelFrame({
     };
     document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
+    window.addEventListener("popstate", close);
     return () => {
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("popstate", close);
     };
   }, [open]);
 
@@ -65,7 +65,7 @@ export function PanelFrame({
           data-panel-menu-button
           aria-expanded={open}
           aria-controls={id}
-          onClick={() => setOpenFor(open ? null : pathname)}
+          onClick={() => setOpen((o) => !o)}
           className="flex h-12 w-full items-center gap-3 rounded-2xl border border-border bg-card px-4 text-sm font-semibold shadow-card lg:hidden"
         >
           <Menu className="size-5 text-secondary" aria-hidden />
@@ -74,6 +74,10 @@ export function PanelFrame({
         </button>
         <div
           id={id}
+          // Link do menu: fecha (o layout não remonta entre as páginas do painel).
+          onClick={(e) => {
+            if ((e.target as Element).closest("a[href]")) setOpen(false);
+          }}
           className={cn(
             "rounded-3xl border border-border bg-card p-2 shadow-card lg:block",
             open ? "max-lg:absolute max-lg:inset-x-0 max-lg:top-full max-lg:mt-2 max-lg:max-h-[70vh] max-lg:overflow-y-auto max-lg:shadow-lift max-lg:animate-sheet-in" : "max-lg:hidden",
