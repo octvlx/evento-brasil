@@ -11,10 +11,11 @@ import { getBuyerCheckoutProfile } from "@/server/services/buyer-profile";
 import { createOrderSchema } from "@/features/schemas";
 import { CheckoutReview } from "@/features/orders/checkout-review";
 import { formatDateLong, formatTime } from "@/lib/datetime";
+import { CheckoutSteps } from "@/components/site/checkout-steps";
 
 export const metadata: Metadata = { title: "Revise sua compra", robots: { index: false } };
 export default function ReviewPage({ params }: PageProps<"/checkout/revisao/[draftId]">) {
-  return <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6"><h1 className="font-display text-3xl font-extrabold tracking-tight">Revise sua compra</h1><p className="mt-2 text-muted-foreground">Confira seus dados, endereço, ingressos e valores antes de pagar.</p><Suspense fallback={<Skeleton className="mt-6 h-96" />}><Review params={params} /></Suspense></div>;
+  return <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6"><CheckoutSteps current="Revisão" className="mb-5" /><h1 className="font-display text-3xl font-extrabold tracking-tight">Revise sua compra</h1><p className="mt-2 text-muted-foreground">Confira seus dados, endereço, ingressos e valores antes de pagar.</p><Suspense fallback={<Skeleton className="mt-6 h-96" />}><Review params={params} /></Suspense></div>;
 }
 async function Review({ params }: { params: Promise<{ draftId: string }> }) {
   const { draftId } = await params; const user = await requireUser(`/checkout/revisao/${draftId}`);

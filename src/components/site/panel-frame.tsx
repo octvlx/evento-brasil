@@ -1,12 +1,42 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { ChevronDown, Menu, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { cn } from "@/lib/utils";
 
+// Preferência "menu recolhido" no localStorage, lida como fonte externa (outras abas também).
+const PREF_EVENT = "ticket24:painel-pref";
+
+function subscribePanelPref(onChange: () => void) {
+  window.addEventListener("storage", onChange);
+  window.addEventListener(PREF_EVENT, onChange);
+  return () => {
+    window.removeEventListener("storage", onChange);
+    window.removeEventListener(PREF_EVENT, onChange);
+  };
+}
+
+function readPanelPref(key: string): boolean | null {
+  try {
+    const v = window.localStorage.getItem(key);
+    return v === "1" ? true : v === "0" ? false : null;
+  } catch {
+    return null;
+  }
+}
+
+function writePanelPref(key: string, collapsed: boolean) {
+  try {
+    window.localStorage.setItem(key, collapsed ? "1" : "0");
+    window.dispatchEvent(new Event(PREF_EVENT));
+  } catch {
+    // Armazenamento bloqueado (navegação privada etc.): fica só o estado da página.
+  }
+}
+
 /**
  * Moldura dos painéis. Desktop (lg): barra lateral fixa que recolhe para uma faixa de ícones
- * (o estado dura enquanto se navega no painel, porque o layout não remonta). Celular: um botão
+ * (a escolha fica guardada neste navegador, por painel). Celular: um botão
  * "Menu" abre o menu do painel por cima do conteúdo; fecha ao clicar num link dele, com Esc,
  * toque fora ou voltar do navegador. O conteúdo do menu e da página vem do servidor.
  * Sem usePathname: este componente envolve a página inteira, fora de qualquer Suspense
@@ -25,8 +55,19 @@ export function PanelFrame({
 }) {
   const id = useId();
   const aside = useRef<HTMLElement>(null);
-  const [collapsed, setCollapsed] = useState(defaultCollapsed);
   const [open, setOpen] = useState(false);
+  // Preferência de cada painel neste navegador (só conveniência: sem ela vale o padrão).
+  const storageKey = `ticket24:painel-recolhido:${title}`;
+  const saved = useSyncExternalStore(subscribePanelPref, () => readPanelPref(storageKey), () => null);
+  // Sem armazenamento (bloqueado), a escolha vale até recarregar.
+  const [fallback, setFallback] = useState<boolean | null>(null);
+  const collapsed = saved ?? fallback ?? defaultCollapsed;
+
+  const toggleCollapsed = () => {
+    const next = !collapsed;
+    setFallback(next);
+    writePanelPref(storageKey, next);
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -87,7 +128,7 @@ export function PanelFrame({
             <p className="px-3 py-1 text-xs font-bold uppercase tracking-widest text-secondary lg:group-data-[collapsed=true]/panel:hidden">{title}</p>
             <button
               type="button"
-              onClick={() => setCollapsed((c) => !c)}
+              onClick={toggleCollapsed}
               aria-label={collapsed ? "Expandir menu" : "Recolher menu"}
               aria-expanded={!collapsed}
               aria-controls={id}
