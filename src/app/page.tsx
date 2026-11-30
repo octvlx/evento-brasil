@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Suspense } from "react";
+import { Suspense, cache } from "react";
 import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { ArrowRight, BadgePercent, Building2, Megaphone, QrCode, ShieldCheck, Zap } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { EventCard, EventGrid, EventGridSkeleton } from "@/components/site/event-card";
 import { ExternalEventCard } from "@/components/site/external-event-card";
+import { FullRowsGrid } from "@/components/site/full-rows-grid";
 import { featuredExternalEvents, listPublicExternalEvents } from "@/server/services/external-events";
 import { CategoryChips } from "@/components/site/category-chips";
 import { SmartEventSearch } from "@/components/site/smart-event-search";
@@ -46,7 +47,10 @@ export default function HomePage() {
           <div className="min-w-0 basis-full sm:flex-1 sm:basis-auto">
             {/* Um H1 só: a linha pequena diz o que o site é (palavras de busca); a grande é a chamada da marca. */}
             <h1>
-              <span className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground">Ingressos para shows, festas e eventos perto de você</span>
+              {/* No celular, sem "perto de você": a linha cabe inteira, sem sobrar palavra sozinha. */}
+              <span className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Ingressos para shows, festas e eventos<span className="hidden sm:inline"> perto de você</span>
+              </span>
               <span className="mt-1 block font-display text-xl font-extrabold leading-tight sm:text-[2rem]">
                 Qual é o <span className="highlight-lime">rolê</span> de hoje?
               </span>
@@ -188,14 +192,53 @@ const CAROUSEL_IMAGE_SIZES = "(min-width: 1280px) 300px, (min-width: 1024px) 33v
 /** Carrossel de destaques: até 99 eventos (nativos e externos), do mais próximo ao mais distante. */
 const FEATURED_MAX = 99;
 
-async function Featured() {
+// Sem repetição entre seções: cada seção pula o que já aparece acima dela. Os dados de
+// cada seção são calculados uma vez por requisição (cache do React) e reaproveitados
+// pelas seções de baixo, que carregam em paralelo (Suspense) sem consultar de novo.
+// Do carrossel conta só a primeira tela (FEATURED_VISIBLE cards): o resto está escondido
+// e, com quase tudo em destaque, excluir os 99 esvaziaria as outras seções.
+const FEATURED_VISIBLE = 4;
+const NEARBY_MAX = 4;
+type Shown = { native: Set<string>; external: Set<string> };
+const without = <T extends { slug: string }>(list: T[], skip: Set<string>, max: number) => list.filter((e) => !skip.has(e.slug)).slice(0, max);
+
+const featuredItems = cache(async () => {
   await connection();
   // Mesmos critérios de antes: destaque, publicado, de organização aprovada e não encerrado.
   // Destaques externos (publicados e visíveis) entram junto, por data, e levam ao link externo.
   const [events, external] = await Promise.all([featuredEvents(db, FEATURED_MAX), featuredExternalEvents(db, { limit: FEATURED_MAX })]);
-  const items = [...events.map((e) => ({ kind: "native" as const, at: e.startsAt.getTime(), e })), ...external.map((e) => ({ kind: "external" as const, at: e.startsAt.getTime(), e }))]
+  return [...events.map((e) => ({ kind: "native" as const, at: e.startsAt.getTime(), e })), ...external.map((e) => ({ kind: "external" as const, at: e.startsAt.getTime(), e }))]
     .sort((a, b) => a.at - b.at)
     .slice(0, FEATURED_MAX);
+});
+
+/** O que a primeira tela do carrossel mostra. */
+const featuredShown = cache(async (): Promise<Shown> => {
+  const first = (await featuredItems()).slice(0, FEATURED_VISIBLE);
+  return { native: new Set(first.filter((i) => i.kind === "native").map((i) => i.e.slug)), external: new Set(first.filter((i) => i.kind === "external").map((i) => i.e.slug)) };
+});
+
+const nearbyData = cache(async () => {
+  const jar = await cookies();
+  const slug = jar.get(CITY_COOKIE)?.value;
+  const fromLocation = jar.get(CITY_SOURCE_COOKIE)?.value === "localizacao";
+  await connection();
+  const city = slug ? await getPublicCity(db, slug) : null;
+  const target = city ?? (await getPublicCity(db, "sao-paulo-sp"));
+  if (!target) return { city, target, fromLocation, events: [], external: [] };
+  const skip = await featuredShown();
+  // Busca a mais o que pode ser pulado, para a seção não ficar menor por causa do carrossel.
+  const events = without(await eventsInCity(db, target.slug, NEARBY_MAX + skip.native.size), skip.native, NEARBY_MAX);
+  // Completa com eventos externos publicados da cidade (cidade só com externos não aparece vazia).
+  const external =
+    events.length < NEARBY_MAX
+      ? without(await listPublicExternalEvents(db, { cityId: target.id, take: NEARBY_MAX - events.length + skip.external.size }), skip.external, NEARBY_MAX - events.length)
+      : [];
+  return { city, target, fromLocation, events, external };
+});
+
+async function Featured() {
+  const items = await featuredItems();
   if (!items.length) return <EventGrid events={[]} emptyText="Nenhum evento em destaque no momento." />;
   return (
     <EventCarousel label="Eventos em destaque">
@@ -211,12 +254,7 @@ async function Featured() {
 }
 
 async function NearbySection() {
-  const jar = await cookies();
-  const slug = jar.get(CITY_COOKIE)?.value;
-  const fromLocation = jar.get(CITY_SOURCE_COOKIE)?.value === "localizacao";
-  await connection();
-  const city = slug ? await getPublicCity(db, slug) : null;
-  const target = city ?? (await getPublicCity(db, "sao-paulo-sp"));
+  const { city, target, fromLocation, events, external } = await nearbyData();
   const locate = <UseLocationButton className="mt-3" />;
   if (!target)
     return (
@@ -224,21 +262,18 @@ async function NearbySection() {
         {null}
       </Section>
     );
-  const events = await eventsInCity(db, target.slug, 4);
-  // Completa com eventos externos publicados da cidade (cidade só com externos não aparece vazia).
-  const external = events.length < 4 ? await listPublicExternalEvents(db, { cityId: target.id, take: 4 - events.length }) : [];
   const subtitle = !city ? "Use sua localização ou escolha a cidade na busca" : fromLocation ? "Com base na sua localização" : "Com base na cidade escolhida";
   return (
     <Section title={`Perto de você em ${target.name}`} subtitle={subtitle} href={`/cidades/${target.slug}`} action={locate}>
       {external.length ? (
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <FullRowsGrid>
           {events.map((e) => (
             <EventCard key={e.slug} event={e} />
           ))}
           {external.map((e) => (
             <ExternalEventCard key={`ext-${e.slug}`} event={e} />
           ))}
-        </div>
+        </FullRowsGrid>
       ) : (
         <EventGrid events={events} emptyText={`Ainda não há eventos publicados em ${target.name}.`} />
       )}
@@ -305,19 +340,26 @@ async function FeaturedOrganizers() {
 
 async function Weekend() {
   await connection();
-  const events = await weekendEvents(db, WEEKEND_MAX);
+  // Pula o que já aparece na primeira tela do carrossel e em "Perto de você".
+  const [featured, nearby] = await Promise.all([featuredShown(), nearbyData()]);
+  const skipNative = new Set([...featured.native, ...nearby.events.map((e) => e.slug)]);
+  const skipExternal = new Set([...featured.external, ...nearby.external.map((e) => e.slug)]);
+  const events = without(await weekendEvents(db, WEEKEND_MAX + skipNative.size), skipNative, WEEKEND_MAX);
   // Completa com eventos externos publicados do mesmo fim de semana (mesma janela de /eventos?data=fim-de-semana).
-  const external = events.length < WEEKEND_MAX ? await listPublicExternalEvents(db, { date: "fim-de-semana", take: WEEKEND_MAX - events.length }) : [];
+  const external =
+    events.length < WEEKEND_MAX
+      ? without(await listPublicExternalEvents(db, { date: "fim-de-semana", take: WEEKEND_MAX - events.length + skipExternal.size }), skipExternal, WEEKEND_MAX - events.length)
+      : [];
   if (!external.length) return <EventGrid events={events} emptyText="Nenhum evento neste fim de semana ainda." />;
   return (
-    <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+    <FullRowsGrid>
       {events.map((e) => (
         <EventCard key={e.slug} event={e} />
       ))}
       {external.map((e) => (
         <ExternalEventCard key={`ext-${e.slug}`} event={e} />
       ))}
-    </div>
+    </FullRowsGrid>
   );
 }
 
