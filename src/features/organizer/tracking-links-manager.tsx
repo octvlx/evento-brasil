@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Archive, Copy, RotateCcw } from "lucide-react";
+import { Archive, Copy, RotateCcw, Trophy } from "lucide-react";
+import { formatBRL } from "@/lib/money";
 import { Button } from "@/components/ui/button";
 import { Alert, Badge, Input, Label, Select } from "@/components/ui/primitives";
 import { createTrackingLinkAction, setTrackingLinkArchivedAction } from "./actions";
@@ -16,7 +17,20 @@ export interface ManagedTrackingLink {
   couponCode: string | null;
   clicks: number;
   paidOrders: number;
+  ticketsSold: number;
+  netTicketCents: number;
   archived: boolean;
+}
+
+/** Conversão: pedidos pagos por clique (sem cliques, sem taxa). */
+export function linkConversion(clicks: number, paidOrders: number) {
+  if (clicks <= 0) return null;
+  return Math.min(100, Math.round((paidOrders / clicks) * 1000) / 10);
+}
+
+/** Ativos primeiro, do que mais vendeu para o que menos vendeu; arquivados no fim. */
+export function rankLinks<T extends { archived: boolean; netTicketCents: number; paidOrders: number; clicks: number }>(items: T[]) {
+  return [...items].sort((a, b) => Number(a.archived) - Number(b.archived) || b.netTicketCents - a.netTicketCents || b.paidOrders - a.paidOrders || b.clicks - a.clicks);
 }
 
 const empty = { name: "", utmSource: "", utmMedium: "", utmCampaign: "", utmContent: "", utmTerm: "", couponId: "" };
@@ -76,22 +90,36 @@ export function TrackingLinksManager({
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
-        Crie um link para cada canal ou parceiro. Cada venda feita depois de um clique (até 7 dias, vale o último clique) aparece em Vendas por origem. Os UTMs de um link não mudam depois de criado.
+        Crie um link para cada divulgador (promoter), canal ou parceiro e veja quanto cada um vendeu. Cada venda feita depois de um clique (até 7 dias, vale o último clique) conta para o link e aparece em Vendas por origem. Os UTMs de um link não mudam depois de criado.
       </p>
       {items.length === 0 && <p className="text-sm text-muted-foreground">Nenhum link criado.</p>}
       <ul className="space-y-2">
-        {items.map((l) => (
+        {rankLinks(items).map((l, i) => (
           <li key={l.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border p-4" data-testid="tracking-link">
             <div className="min-w-0">
-              <p className="font-semibold">
+              <p className="flex flex-wrap items-center gap-1.5 font-semibold">
+                {/* O que mais vendeu ganha destaque (só com venda). */}
+                {i === 0 && !l.archived && l.netTicketCents > 0 && <Trophy className="size-4 text-secondary" aria-label="Mais vendeu" />}
                 {l.name} {l.archived && <Badge variant="warning">Arquivado</Badge>}
               </p>
               <p className="break-all font-mono text-xs">{l.url}</p>
-              <p className="text-xs text-muted-foreground">
-                {l.clicks} clique(s) · {l.paidOrders} pedido(s) pago(s)
-                {[l.utmSource, l.utmMedium, l.utmCampaign].some(Boolean) ? ` · ${[l.utmSource, l.utmMedium, l.utmCampaign].filter(Boolean).join(" / ")}` : ""}
-                {l.couponCode ? ` · aplica o cupom ${l.couponCode}` : ""}
-              </p>
+              <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-5" data-testid="tracking-link-stats">
+                <Stat label="Cliques" value={String(l.clicks)} />
+                <Stat label="Pedidos pagos" value={String(l.paidOrders)} />
+                <Stat label="Ingressos" value={String(l.ticketsSold)} />
+                <Stat label="Vendido" value={formatBRL(l.netTicketCents)} />
+                <Stat label="Conversão" value={linkConversion(l.clicks, l.paidOrders) === null ? "—" : `${linkConversion(l.clicks, l.paidOrders)!.toLocaleString("pt-BR")}%`} />
+              </dl>
+              {(l.couponCode || [l.utmSource, l.utmMedium, l.utmCampaign].some(Boolean)) && (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {[
+                    [l.utmSource, l.utmMedium, l.utmCampaign].filter(Boolean).join(" / "),
+                    l.couponCode ? `aplica o cupom ${l.couponCode}` : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+              )}
             </div>
             <div className="flex gap-1">
               {!l.archived && <CopyButton text={l.url} />}
@@ -126,7 +154,7 @@ export function TrackingLinksManager({
       {!locked &&
         (open ? (
           <div className="grid gap-3 rounded-2xl border border-secondary/40 bg-secondary/5 p-4 sm:grid-cols-3">
-            <div className="sm:col-span-3">{field("name", "Nome interno", "Ex.: Instagram stories")}</div>
+            <div className="sm:col-span-3">{field("name", "Nome do divulgador ou canal", "Ex.: Promoter Ana, Instagram stories")}</div>
             {field("utmSource", "utm_source (opcional)", "instagram")}
             {field("utmMedium", "utm_medium (opcional)", "social")}
             {field("utmCampaign", "utm_campaign (opcional)", "lancamento")}
@@ -163,6 +191,15 @@ export function TrackingLinksManager({
         </Alert>
       )}
       {error && <Alert variant="danger">{error}</Alert>}
+    </div>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="font-semibold tabular-nums text-foreground">{value}</dd>
     </div>
   );
 }

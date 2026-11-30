@@ -176,7 +176,8 @@ describe("T — relatórios de origem e cupons", () => {
     expect(await couponUsage(db, finance, org.id)).toEqual([
       expect.objectContaining({ code: "PROMO", eventTitle: event.title, paidOrders: 1, discountCents: 1000, netTicketCents: 10000 }),
     ]);
-    expect(await listEventTrackingLinks(db, owner, event.id)).toEqual([expect.objectContaining({ id: link.id, paidOrders: 1 })]);
+    // Resultado do divulgador: só o pedido pago (2 ingressos, R$ 100 líquidos); o pendente fica de fora.
+    expect(await listEventTrackingLinks(db, owner, event.id)).toEqual([expect.objectContaining({ id: link.id, paidOrders: 1, ticketsSold: 2, netTicketCents: 10000 })]);
 
     expect((await checkFinancialInvariants(db)).find((v) => v.code === "COUPON_TENANT_MISMATCH")).toBeUndefined();
 

@@ -23,6 +23,21 @@ export async function listEventTrackingLinks(db: Db, actor: Actor, eventId: stri
     include: { coupon: { select: { code: true } }, _count: { select: { orders: { where: { status: "PAID" } } } } },
     orderBy: { createdAt: "desc" },
   });
+  // Resultado de cada link (divulgador, canal): ingressos e valor dos pedidos pagos.
+  // Valor de ingressos líquido de desconto, sem taxa de serviço (como em Vendas por origem).
+  const paid = links.length
+    ? await db.order.findMany({
+        where: { trackingLinkId: { in: links.map((l) => l.id) }, status: "PAID" },
+        select: { trackingLinkId: true, subtotalCents: true, items: { select: { quantity: true } } },
+      })
+    : [];
+  const results = new Map<string, { tickets: number; netTicketCents: number }>();
+  for (const o of paid) {
+    const cur = results.get(o.trackingLinkId!) ?? { tickets: 0, netTicketCents: 0 };
+    cur.tickets += o.items.reduce((sum, i) => sum + i.quantity, 0);
+    cur.netTicketCents += o.subtotalCents;
+    results.set(o.trackingLinkId!, cur);
+  }
   return links.map((l) => ({
     id: l.id,
     code: l.code,
@@ -35,6 +50,8 @@ export async function listEventTrackingLinks(db: Db, actor: Actor, eventId: stri
     couponCode: l.coupon?.code ?? null,
     clicks: l.clicks,
     paidOrders: l._count.orders,
+    ticketsSold: results.get(l.id)?.tickets ?? 0,
+    netTicketCents: results.get(l.id)?.netTicketCents ?? 0,
     archived: l.archivedAt !== null,
   }));
 }
