@@ -85,17 +85,18 @@ async function Content({ params }: { params: PageProps<"/eventos-externos/[slug]
         › <span className="text-foreground">Evento externo</span>
       </nav>
 
-      <div className={`relative overflow-hidden rounded-3xl text-white ${e.coverImageUrl ? "aspect-[2/1] min-h-56 bg-night" : "bg-hero p-6 sm:p-8"}`}>
+      <div className={`relative overflow-hidden rounded-3xl text-white ${e.coverImageUrl ? "bg-night" : "bg-hero p-6 sm:p-8"}`}>
         {e.coverImageUrl ? (
-          <>
-            {/* Capa copiada para o armazenamento da plataforma (não carrega de terceiros). */}
-            <EventCover src={e.coverImageUrl} alt={`Capa de ${e.title}`} priority />
-            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" aria-hidden />
-          </>
+          // Capa copiada para o armazenamento da plataforma (não carrega de terceiros). Cartaz
+          // inteiro, sem corte e sem texto por cima (o nome do evento costuma estar na arte):
+          // selos e título ficam na faixa abaixo.
+          <div className="relative aspect-square sm:aspect-[2/1]">
+            <EventCover src={e.coverImageUrl} alt={`Capa de ${e.title}`} priority fit="poster" />
+          </div>
         ) : (
           <div className="bg-dots pointer-events-none absolute inset-0" aria-hidden />
         )}
-        <div className={e.coverImageUrl ? "absolute inset-x-0 bottom-0 p-5 sm:p-8" : "relative"}>
+        <div className={e.coverImageUrl ? "p-5 sm:p-8" : "relative"}>
           <div className="mb-3 flex flex-wrap gap-2">
             <Badge className="bg-lime text-night">Evento externo</Badge>
             <Badge className="bg-white/15 text-white">Ingressos na {e.source.name}</Badge>
