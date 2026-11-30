@@ -18,8 +18,6 @@ export function AuthShell({ title, subtitle, children, footer }: { title: string
     <div className="mx-auto grid max-w-5xl gap-6 px-4 py-8 sm:px-6 md:grid-cols-[1.05fr_1fr] md:gap-8 md:py-14">
       <aside className="bg-hero relative overflow-hidden rounded-3xl p-6 text-white shadow-lift md:flex md:flex-col md:justify-between md:p-10">
         <div className="bg-dots pointer-events-none absolute inset-0" aria-hidden />
-        {/* Brilho de palco no canto (decorativo). */}
-        <div className="pointer-events-none absolute -right-24 -top-24 size-72 rounded-full bg-lime/20 blur-3xl" aria-hidden />
         <div className="relative hidden items-center gap-2.5 font-display text-xl font-extrabold md:flex">
           <LogoMark className="size-10" />
           <Wordmark inverted />
