@@ -137,6 +137,10 @@ model CheckoutDraft {
   pricingHash    String?
   reviewHash     String?
   confirmedAt    DateTime? @db.Timestamptz(3)
+  // Lembrete de compra não concluída: só com consentimento na revisão (um e-mail, no máximo).
+  // reminderSentAt também marca o carrinho resolvido sem envio (pago, evento fora de venda).
+  reminderConsentAt DateTime? @db.Timestamptz(3)
+  reminderSentAt    DateTime? @db.Timestamptz(3)
   createdAt      DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt      DateTime  @updatedAt @db.Timestamptz(3)
   user           User?     @relation(fields: [userId], references: [id], onDelete: Restrict)

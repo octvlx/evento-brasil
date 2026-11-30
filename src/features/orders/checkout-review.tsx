@@ -12,6 +12,7 @@ import type { BuyerCheckoutProfile } from "@/features/buyer/schemas";
 import { formatBRL } from "@/lib/money";
 import { syncAcceptedCartSelection } from "./persistent-cart";
 import type { CheckoutReviewData } from "./review-types";
+import { CheckoutReminderToggle } from "./checkout-reminder-toggle";
 import { prepareCheckoutReviewAction, updateCheckoutDraftAction, confirmCheckoutReviewAction } from "./review-actions";
 
 function Section({ title, children, edit, editLabel }: { title: string; children: ReactNode; edit?: () => void; editLabel?: string }) {
@@ -63,6 +64,7 @@ export function CheckoutReview({ data, profile }: { data: CheckoutReviewData; pr
           {!data.order || !data.reviewHash ? <Button className="w-full" size="lg" onClick={prepare} disabled={pending || !ready || editing !== null}>{pending ? "Conferindo…" : "Revisar valores e ingressos"}</Button> : <><Button className="w-full" size="lg" variant="accent" onClick={confirm} disabled={pending || !ready || editing !== null || (termsRequired && !acceptTerms)}>{pending ? "Confirmando…" : "Confirmar e ir para pagamento"}</Button><Button className="w-full" variant="outline" onClick={prepare} disabled={pending || !ready || editing !== null}>Atualizar valores e reserva</Button></>}
           <Link href={`/eventos/${data.event.slug}`} className={buttonVariants({ variant: "ghost", className: "w-full" })}>Voltar</Link>
         </div><p className="mt-4 flex gap-2 text-xs text-muted-foreground"><CheckCircle2 className="size-4 shrink-0" aria-hidden />Nenhuma cobrança é iniciada nesta tela. Os ingressos pagos são emitidos somente após a confirmação segura do pagamento.</p>
+        <CheckoutReminderToggle draftId={data.draftId} initial={data.reminderConsent} />
       </Section>
     </div>
   </div>;
