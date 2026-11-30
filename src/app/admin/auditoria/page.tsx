@@ -130,7 +130,8 @@ async function Content({ searchParams }: { searchParams: Promise<Search> }) {
                 <td className="p-3">{l.actor?.email ?? "sistema"}</td>
                 <td className="p-3">{l.organization?.name ?? "—"}</td>
                 <td className="p-3 font-mono" title={`${l.entityType}:${l.entityId}`}>
-                  {l.entityType}:{l.entityId.slice(-8)}
+                  {/* IDs longos (cuid) mostram só o final; curtos e legíveis ("scheduled") vão inteiros. */}
+                  {l.entityType}:{l.entityId.length > 12 ? `…${l.entityId.slice(-8)}` : l.entityId}
                 </td>
                 <td className="max-w-xs truncate p-3 font-mono text-muted-foreground" title={l.metadata ? JSON.stringify(l.metadata) : undefined}>
                   {l.metadata ? JSON.stringify(l.metadata) : ""}
