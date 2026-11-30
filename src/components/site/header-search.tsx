@@ -90,7 +90,8 @@ export function HeaderSearchMobile() {
       {open &&
         createPortal(
           <div id="busca-mobile" role="dialog" aria-modal="true" aria-label="Buscar eventos" className="fixed inset-0 z-[60] flex flex-col bg-night/95 [--ring:var(--lime)] text-white backdrop-blur-xl animate-fade-in md:hidden">
-            <div className="flex items-center gap-2 px-3 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] animate-sheet-in">
+            {/* z-10: as sugestões abrem por cima dos atalhos (cada bloco animado é uma camada própria). */}
+            <div className="relative z-10 flex items-center gap-2 px-3 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] animate-sheet-in">
               <SmartEventSearch variant="header" label="Buscar eventos" placeholder={PLACEHOLDER_SHORT} autoFocus onNavigate={close} className="min-w-0 flex-1" />
               <button type="button" onClick={close} className="h-11 shrink-0 rounded-full px-3 text-sm font-semibold text-white/85 hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime">
                 Cancelar
