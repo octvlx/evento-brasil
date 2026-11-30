@@ -20,6 +20,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/primitives";
 import { commissionHeadline, computeFees } from "@/features/fees/policy";
 import { PayoutSimulator } from "@/features/fees/payout-simulator";
+import { ProducerLeadForm } from "@/features/producer-leads/lead-form";
 import { BRAND } from "@/lib/brand";
 import { START_PUBLISHING_HREF } from "@/lib/help-links";
 import { formatBRL } from "@/lib/money";
@@ -97,6 +98,13 @@ export default function PublishEventPage() {
                 Ver comissões e taxas
               </a>
             </div>
+            <p className="mt-4 text-sm text-white/75">
+              Prefere conversar antes?{" "}
+              <a href="#quero-vender" className="font-semibold text-lime underline-offset-2 hover:underline">
+                Fale com a gente
+              </a>
+              .
+            </p>
           </div>
         </div>
       </section>
@@ -208,6 +216,15 @@ export default function PublishEventPage() {
             </details>
           ))}
         </div>
+      </section>
+
+      {/* Captação: quem quer conversar antes de se cadastrar. */}
+      <section id="quero-vender" aria-labelledby="quero-vender-titulo" className="mx-auto mt-14 max-w-4xl scroll-mt-24 px-4 sm:px-6">
+        <h2 id="quero-vender-titulo" className="font-display text-2xl font-extrabold sm:text-3xl">
+          Quer vender ingressos aqui? <span className="highlight-lime">Fale com a gente</span>
+        </h2>
+        <p className="mb-6 mt-2 text-muted-foreground">Conte um pouco sobre seus eventos e nossa equipe entra em contato para ajudar a migrar ou começar.</p>
+        <ProducerLeadForm />
       </section>
 
       {/* Chamada final */}
