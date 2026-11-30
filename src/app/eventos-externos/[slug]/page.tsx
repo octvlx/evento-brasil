@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { connection } from "next/server";
-import { CalendarDays, ExternalLink, Info, MapPin, Ticket } from "lucide-react";
+import { CalendarDays, ExternalLink, MapPin, Ticket } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { Badge, Skeleton } from "@/components/ui/primitives";
 import { ExternalViewBeacon } from "@/features/external/view-beacon";
@@ -107,19 +107,31 @@ async function Content({ params }: { params: PageProps<"/eventos-externos/[slug]
         </div>
       </div>
 
-      <div className="mt-6 grid gap-3 sm:grid-cols-2">
+      {/* Dois blocos em vez de quatro: quando/onde num cartão só e, logo abaixo, preço e compra. */}
+      <div className="mt-6 grid divide-y divide-border rounded-2xl border border-border bg-card shadow-card sm:grid-cols-2 sm:divide-x sm:divide-y-0">
         <InfoRow icon={CalendarDays} title={when}>
           {e.hasTime ? `Horário local (${timezoneLabel(e.startsAt, e.timezone)}).` : "Horário não informado pela fonte."}
         </InfoRow>
         <InfoRow icon={MapPin} title={e.venueName ?? (place || "Local não informado")}>
           {e.venueName && e.cityName ? `${e.cityName}${e.state ? ` – ${e.state}` : ""}` : null}
         </InfoRow>
-        <InfoRow icon={Ticket} title="Ingressos">
-          {price}
-        </InfoRow>
-        <InfoRow icon={Info} title={`Vendido pela ${e.source.name}`}>
-          Atualizado pela última vez em {formatDateShort(e.lastSeenAt)}.
-        </InfoRow>
+      </div>
+
+      <div className="mt-3 flex flex-col gap-3 rounded-2xl bg-night p-5 text-white sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex gap-3">
+          <Ticket className="mt-0.5 size-5 shrink-0 text-lime" aria-hidden />
+          <div>
+            <p className="font-semibold">{price}</p>
+            <p className="text-sm text-white/75">
+              Vendido pela {e.source.name}, com as condições de lá. Atualizado em {formatDateShort(e.lastSeenAt)}.
+            </p>
+          </div>
+        </div>
+        {/* <a> (não Link): sem pré-carregamento, cada clique real conta uma saída. */}
+        <a href={`/eventos-externos/${e.slug}/ir`} rel="nofollow noopener" target="_blank" className={buttonVariants({ variant: "accent", size: "lg", className: "shrink-0" })}>
+          Ver ingressos no site oficial <ExternalLink aria-hidden />
+          <span className="sr-only"> (abre a {e.source.name} em nova aba)</span>
+        </a>
       </div>
 
       <section aria-labelledby="sobre" className="mt-6 rounded-2xl border border-border bg-card p-5 shadow-card">
@@ -136,22 +148,13 @@ async function Content({ params }: { params: PageProps<"/eventos-externos/[slug]
         </p>
         {missing && <p className="mt-3 text-sm font-semibold text-warning">Este evento não apareceu na última consulta à fonte: confira se ele continua à venda.</p>}
       </section>
-
-      <div className="mt-6 flex flex-col gap-3 rounded-2xl bg-night p-5 text-white sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-sm text-white/85">A compra é feita no site da {e.source.name}, com as condições de lá.</p>
-        {/* <a> (não Link): sem pré-carregamento, cada clique real conta uma saída. */}
-        <a href={`/eventos-externos/${e.slug}/ir`} rel="nofollow noopener" target="_blank" className={buttonVariants({ variant: "accent", size: "lg", className: "shrink-0" })}>
-          Ver ingressos no site oficial <ExternalLink aria-hidden />
-          <span className="sr-only"> (abre a {e.source.name} em nova aba)</span>
-        </a>
-      </div>
     </article>
   );
 }
 
 function InfoRow({ icon: Icon, title, children }: { icon: typeof MapPin; title: string; children?: React.ReactNode }) {
   return (
-    <div className="flex gap-3 rounded-2xl border border-border bg-card p-4 shadow-card">
+    <div className="flex gap-3 p-4">
       <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-secondary/10 text-secondary">
         <Icon className="size-5" aria-hidden />
       </span>

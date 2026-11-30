@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { MapPin } from "lucide-react";
+import { BadgeCheck, MapPin } from "lucide-react";
 import { Badge } from "@/components/ui/primitives";
 import { eventDateStub, formatEventDateTime } from "@/lib/datetime";
 import { AVAILABILITY } from "@/lib/labels";
@@ -55,11 +55,17 @@ export function EventCard({ event, className, priority, imageSizes }: { event: E
         {/* Leve escurecido embaixo: a categoria continua legível em capas claras. */}
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent" aria-hidden />
         <Badge className="absolute bottom-3 left-3 bg-night/80 text-white backdrop-blur">{event.categoryName}</Badge>
-        {event.availability !== "AVAILABLE" && (
-          <Badge variant={av.tone === "danger" ? "danger" : av.tone === "warning" ? "warning" : "default"} className="absolute right-3 top-3 shadow">
-            {av.label}
-          </Badge>
-        )}
+        {/* Selo de venda oficial: separa os eventos vendidos aqui dos externos nas mesmas listas. */}
+        <div className="absolute right-3 top-3 flex flex-col items-end gap-1.5">
+          <span className="inline-flex items-center gap-1 rounded-full bg-lime px-2.5 py-1 text-xs font-bold text-night shadow" data-testid="card-official">
+            <BadgeCheck className="size-3.5" aria-hidden /> Venda oficial
+          </span>
+          {event.availability !== "AVAILABLE" && (
+            <Badge variant={av.tone === "danger" ? "danger" : av.tone === "warning" ? "warning" : "default"} className="shadow">
+              {av.label}
+            </Badge>
+          )}
+        </div>
         {/* Canhoto do ingresso com a data (a data completa vai no <time> abaixo, para leitores de tela). */}
         <div className="absolute left-3 top-3 flex min-w-11 flex-col items-center rounded-xl bg-card px-2.5 pb-1 pt-1.5 text-center leading-none shadow-md" aria-hidden>
           <span className="font-display text-xl font-extrabold">{stub.day}</span>
