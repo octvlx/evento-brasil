@@ -40,9 +40,11 @@ interface SearchBoxProps {
   autoFocus?: boolean;
   onNavigate?: () => void;
   className?: string;
+  /** Atalho de teclado ("/" ou Ctrl/⌘+K) que leva o foco ao campo; mostra a dica no campo. */
+  shortcut?: boolean;
 }
 
-function SearchBox({ variant, label, initialQuery, initialCity, placeholder = SEARCH_PLACEHOLDER, autoFocus, onNavigate, className }: SearchBoxProps) {
+function SearchBox({ variant, label, initialQuery, initialCity, placeholder = SEARCH_PLACEHOLDER, autoFocus, onNavigate, className, shortcut }: SearchBoxProps) {
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
@@ -88,6 +90,23 @@ function SearchBox({ variant, label, initialQuery, initialCity, placeholder = SE
       window.clearTimeout(t);
     };
   }, [query, open]);
+
+  useEffect(() => {
+    if (!shortcut) return;
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      const typing = !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+      const slash = e.key === "/" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey;
+      const cmdK = e.key.toLowerCase() === "k" && (e.ctrlKey || e.metaKey);
+      // Campo escondido (outra largura de tela): o atalho não faz nada.
+      if (!(slash || cmdK) || !inputRef.current?.offsetParent) return;
+      e.preventDefault();
+      inputRef.current.focus();
+      inputRef.current.select();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [shortcut]);
 
   const expanded = open && query.length >= 2;
   const activeIndex = active < flat.length ? active : -1;
@@ -137,7 +156,7 @@ function SearchBox({ variant, label, initialQuery, initialCity, placeholder = SE
     >
       <div className={cn("relative flex items-center", !isHeader && "gap-2")}>
         <div className="relative min-w-0 flex-1">
-          <Search className={cn("pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground", isHeader ? "size-4" : "size-5")} aria-hidden />
+          <Search className={cn("pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2", isHeader ? "size-4 text-white/60" : "size-5 text-muted-foreground")} aria-hidden />
           <input
             ref={inputRef}
             type="search"
@@ -178,8 +197,14 @@ function SearchBox({ variant, label, initialQuery, initialCity, placeholder = SE
               }
             }}
             className={cn(
-              "w-full border border-input pl-10 text-foreground placeholder:text-muted-foreground/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-search-cancel-button]:hidden",
-              isHeader ? "h-10 rounded-full bg-muted/60 pr-20 text-sm" : "h-12 rounded-xl bg-card pr-10 text-base shadow-sm",
+              "peer w-full border pl-10 focus-visible:outline-none focus-visible:ring-2 [&::-webkit-search-cancel-button]:hidden",
+              // Header: cápsula de vidro sobre a noite, que acende em limão no foco.
+              isHeader
+                ? cn(
+                    "h-11 rounded-full border-white/15 bg-white/10 text-sm text-white transition placeholder:text-white/55 hover:border-white/25 focus-visible:border-lime/70 focus-visible:bg-white/15 focus-visible:ring-lime/40",
+                    shortcut ? "pr-24" : "pr-20",
+                  )
+                :"h-12 rounded-xl border-input bg-card pr-10 text-base text-foreground shadow-sm placeholder:text-muted-foreground/80 focus-visible:ring-ring",
             )}
           />
           {text && (
@@ -193,13 +218,19 @@ function SearchBox({ variant, label, initialQuery, initialCity, placeholder = SE
                 setActive(-1);
                 inputRef.current?.focus();
               }}
-              className={cn("absolute top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground", isHeader ? "right-11" : "right-2")}
+              className={cn("absolute top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-full", isHeader ? "right-11 text-white/70 hover:bg-white/10 hover:text-white" : "right-2 text-muted-foreground hover:bg-muted hover:text-foreground")}
             >
               <X className="size-4" aria-hidden />
             </button>
           )}
+          {isHeader && shortcut && !text && (
+            // Dica do atalho; some com o campo em foco.
+            <kbd className="pointer-events-none absolute right-12 top-1/2 hidden -translate-y-1/2 rounded-md border border-white/20 px-1.5 font-sans text-[11px] font-semibold text-white/60 lg:block lg:peer-focus:hidden" aria-hidden>
+              /
+            </kbd>
+          )}
           {isHeader && (
-            <button type="submit" aria-label="Buscar" className="absolute right-1 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-full bg-secondary text-secondary-foreground transition hover:brightness-110">
+            <button type="submit" aria-label="Buscar" className="absolute right-1.5 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-full bg-lime text-night transition hover:shadow-glow-lime focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime focus-visible:ring-offset-2 focus-visible:ring-offset-night">
               <Search className="size-4" aria-hidden />
             </button>
           )}

@@ -70,6 +70,32 @@
   --radius-3xl: 1.75rem;
   --shadow-card: 0 1px 2px rgb(22 18 31 / 0.04), 0 8px 24px -12px rgb(22 18 31 / 0.18);
   --shadow-lift: 0 2px 4px rgb(22 18 31 / 0.06), 0 18px 40px -16px rgb(140 20 80 / 0.35);
+  /* Brilhos de palco: só em estado ativo e foco sobre fundo escuro (navegação). */
+  --shadow-glow-lime: 0 0 0 1px rgb(198 244 50 / 0.45), 0 0 22px -4px rgb(198 244 50 / 0.55);
+  --shadow-glow-magenta: 0 0 0 1px rgb(209 20 90 / 0.5), 0 0 24px -6px rgb(209 20 90 / 0.6);
+  --shadow-nav: 0 10px 30px -12px rgb(10 6 18 / 0.55);
+  /* Movimento: curto e com desaceleração (menus, header, folhas). */
+  --ease-snappy: cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-fade-in: fade-in 180ms var(--ease-snappy) both;
+  --animate-sheet-in: sheet-in 240ms var(--ease-snappy) both;
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes sheet-in {
+    from {
+      opacity: 0;
+      transform: translateY(-12px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
   /* Entrada discreta de um passo de formulário (desligada em prefers-reduced-motion). */
   --animate-step-in: step-in 220ms ease-out both;
   @keyframes step-in {
@@ -131,6 +157,18 @@ body {
 .highlight-lime {
   background: linear-gradient(transparent 58%, var(--lime) 58%, var(--lime) 92%, transparent 92%);
   padding-inline: 0.08em;
+}
+
+/* Vidro escuro (header, folhas e barras de navegação): a página aparece por trás, desfocada. */
+.glass-night {
+  background: rgb(22 18 31 / 0.82);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+}
+
+/* Fio de luz limão → pink na base do header (aparece ao rolar). */
+.nav-hairline {
+  background: linear-gradient(90deg, transparent, rgb(198 244 50 / 0.7) 25%, rgb(209 20 90 / 0.8) 75%, transparent);
 }
 
 .scrollbar-none {
