@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { connection } from "next/server";
-import { Accessibility, ArrowDown, CalendarDays, CalendarPlus, ChevronRight, Clock, Map as MapIcon, MapPin, Navigation, Share2, ShieldAlert, Users } from "lucide-react";
+import { Accessibility, BadgeCheck, CalendarDays, CalendarPlus, ChevronRight, Clock, Map as MapIcon, MapPin, Navigation, Share2, ShieldAlert, ShieldCheck, QrCode, Users, Zap, CreditCard } from "lucide-react";
 import { Badge, Card, Skeleton } from "@/components/ui/primitives";
 import { buttonVariants } from "@/components/ui/button";
 import { EventCover } from "@/components/site/event-cover";
@@ -12,6 +12,7 @@ import { TransferRules } from "@/features/transfers/transfer-controls";
 import { normalizeTransferPolicy } from "@/lib/transfer-policy";
 import { TicketSelector } from "@/features/orders/ticket-selector";
 import { UtmCapture } from "@/features/orders/utm-capture";
+import { StickyBuyBar } from "@/features/orders/sticky-buy-bar";
 import { ReportEventButton } from "@/features/event-reports/report-button";
 import { ATTR_COOKIE, decodeAttribution } from "@/features/orders/attribution";
 import { getPaymentAdapter } from "@/server/payments";
@@ -28,6 +29,7 @@ import { formatReleaseAt } from "@/features/half-price/quota";
 import { AVAILABILITY } from "@/lib/labels";
 import { whatsappShareUrl } from "@/lib/utils";
 import { formatBRL } from "@/lib/money";
+import { BRAND } from "@/lib/brand";
 
 export async function generateMetadata({ params }: PageProps<"/eventos/[slug]">): Promise<Metadata> {
   const { slug } = await params;
@@ -89,6 +91,16 @@ async function EventContent({ params }: { params: Promise<{ slug: string }> }) {
   // Menor total por ingresso à venda (com a taxa do comprador): só para o atalho "Ver ingressos".
   const onSaleTotals = event.ticketTypes.filter((t) => t.available).map((t) => prices[t.id].totalCents);
   const minTotal = onSaleTotals.length ? Math.min(...onSaleTotals) : null;
+  const payMethods = getPaymentAdapter().supportedMethods;
+  // Aviso no card de ingressos quando nada está à venda agora (o seletor mostra o detalhe por tipo).
+  const saleNotice =
+    availability === "SOLD_OUT"
+      ? { title: "Ingressos esgotados", text: "Todos os ingressos à venda foram vendidos." }
+      : availability === "NOT_STARTED"
+        ? { title: "Vendas em breve", text: `As vendas começam em ${formatDateLong(event.salesStartAt, tz)}, às ${formatTime(event.salesStartAt, tz)}.` }
+        : availability === "CLOSED"
+          ? { title: "Vendas encerradas", text: "As vendas deste evento terminaram." }
+          : null;
   const place = eventAddress(event);
   const maps = place?.mappable ? mapLinks(place.address) : null;
   const googleCalendar = googleCalendarUrl({
@@ -161,6 +173,10 @@ async function EventContent({ params }: { params: Promise<{ slug: string }> }) {
         <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent" />
         <div className="absolute bottom-0 p-5 text-white sm:p-8">
           <div className="mb-3 flex flex-wrap gap-2">
+            {/* Venda feita aqui (não é evento externo): o mesmo selo dos cards. */}
+            <Badge className="gap-1 bg-lime text-night">
+              <BadgeCheck className="size-3.5" aria-hidden /> Venda oficial
+            </Badge>
             <Badge className="bg-white/15 text-white backdrop-blur">{event.category.name}</Badge>
             {event.ageRestriction > 0 ? <Badge variant="accent">{event.ageRestriction}+</Badge> : <Badge className="bg-white/15 text-white">Livre</Badge>}
             {ended ? (
@@ -175,25 +191,18 @@ async function EventContent({ params }: { params: Promise<{ slug: string }> }) {
         </div>
       </div>
 
-      {/* Celular: os ingressos ficam no fim da página; o atalho leva direto a eles. */}
+      {/* Celular: os ingressos ficam no fim da página; a barra fixa leva direto a eles. */}
       {!ended && (
-        <a
-          href="#ingressos"
-          className="mt-4 flex items-center justify-between gap-3 rounded-2xl bg-night px-4 py-3 text-white shadow-card lg:hidden"
-        >
-          <span>
-            <span className="block text-xs text-white/70">{minTotal === null ? "Ingressos" : minTotal === 0 ? "Entrada" : "A partir de"}</span>
-            <span className="font-extrabold">{minTotal === null ? "Ver disponibilidade" : minTotal === 0 ? "Gratuita" : formatBRL(minTotal)}</span>
-          </span>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-accent px-4 py-2 text-sm font-bold text-accent-foreground">
-            Ver ingressos <ArrowDown className="size-4" aria-hidden />
-          </span>
-        </a>
+        <StickyBuyBar
+          caption={minTotal === null ? "Ingressos" : minTotal === 0 ? "Entrada" : "A partir de"}
+          price={minTotal === null ? "Ver disponibilidade" : minTotal === 0 ? "Gratuita" : formatBRL(minTotal)}
+        />
       )}
 
       <div className="mt-8 grid gap-10 lg:grid-cols-[1fr_400px]">
         <div className="min-w-0 space-y-8">
-          <div className="grid gap-4 sm:grid-cols-2">
+          {/* Um cartão só, dividido em quatro: menos caixas empilhadas no celular. */}
+          <div className="grid gap-px overflow-hidden rounded-3xl border border-border bg-border shadow-card sm:grid-cols-2">
             <Info icon={CalendarDays} title={formatDateLong(event.startsAt, tz)}>
               {formatTime(event.startsAt, tz)} às {formatTime(event.endsAt, tz)} ({timezoneLabel(event.startsAt, tz)}, horário local)
             </Info>
@@ -358,6 +367,13 @@ async function EventContent({ params }: { params: Promise<{ slug: string }> }) {
                 </p>
               </div>
             ) : (
+            <>
+            {saleNotice && (
+              <div role="status" className="mb-4 rounded-xl border border-border bg-muted p-4 text-sm" data-testid="sale-status">
+                <p className="font-semibold">{saleNotice.title}</p>
+                <p className="mt-1 text-muted-foreground">{saleNotice.text}</p>
+              </div>
+            )}
             <TicketSelector
               eventId={event.id}
               eventSlug={event.slug}
@@ -368,10 +384,28 @@ async function EventContent({ params }: { params: Promise<{ slug: string }> }) {
               initialCouponCode={linkCoupon}
               paymentsAvailable={getPaymentAdapter().supportedMethods.length > 0}
             />
+            </>
             )}
             <UtmCapture />
             {!ended && <AdTracking ids={{ metaPixelId: event.metaPixelId, ga4MeasurementId: event.ga4MeasurementId, googleAdsTag: event.googleAdsTag }} stage={{ kind: "view", eventId: event.id, valueCents: minTotal }} />}
             </div>
+            {!ended && (
+              // Só o que vale de fato: as formas de pagamento ativas e o QR dinâmico na entrada.
+              <ul className="grid gap-2 border-t border-dashed border-border bg-muted/50 px-5 py-4 text-xs text-muted-foreground" data-testid="trust-badges">
+                <li className="flex items-center gap-2">
+                  <ShieldCheck className="size-4 shrink-0 text-success" aria-hidden /> Venda oficial pela {BRAND.name}, com pagamento seguro
+                </li>
+                {payMethods.length > 0 && (
+                  <li className="flex items-center gap-2">
+                    {payMethods.includes("PIX") ? <Zap className="size-4 shrink-0 text-secondary" aria-hidden /> : <CreditCard className="size-4 shrink-0 text-secondary" aria-hidden />}
+                    {payMethods.map((m) => (m === "PIX" ? "PIX na hora" : "cartão de crédito")).join(" ou ").replace(/^./, (c) => c.toUpperCase())}
+                  </li>
+                )}
+                <li className="flex items-center gap-2">
+                  <QrCode className="size-4 shrink-0 text-secondary" aria-hidden /> QR Code dinâmico na entrada: print não passa
+                </li>
+              </ul>
+            )}
           </Card>
         </aside>
       </div>
@@ -386,7 +420,7 @@ async function EventContent({ params }: { params: Promise<{ slug: string }> }) {
 
 function Info({ icon: Icon, title, children }: { icon: typeof MapPin; title: string; children?: React.ReactNode }) {
   return (
-    <div className="flex gap-3 rounded-2xl border border-border bg-card p-4 shadow-card">
+    <div className="flex gap-3 bg-card p-4">
       <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-secondary/10 text-secondary">
         <Icon className="size-5" aria-hidden />
       </span>

@@ -37,26 +37,26 @@ test("super admin vê o menu completo e o editor de papéis", async ({ page }) =
   await expect(support.getByRole("checkbox", { name: /Financeiro/ })).not.toBeChecked();
 });
 
-test("menu do admin fica recolhido e abre com o mouse em cima", async ({ page }) => {
+test("menu do admin começa recolhido em ícones e expande pelo botão", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await login(page, USERS.admin, "/admin/usuarios");
   await page.waitForURL(/\/admin\/usuarios/);
-  const opener = page.getByRole("button", { name: "Abrir menu: Administração" });
-  const panel = page.locator("aside").filter({ has: opener }).locator("> div");
-  const link = page.getByRole("navigation", { name: "Menu do painel" }).getByRole("link", { name: "Eventos externos" });
-  // Fechado: a faixa estreita aparece e o conteúdo ocupa o resto da largura.
-  await expect(opener).toBeVisible();
-  await expect(panel).toHaveCSS("opacity", "0");
+  const toggle = page.getByRole("button", { name: "Expandir menu" });
+  const nav = page.getByRole("navigation", { name: "Menu do painel" });
+  const link = nav.getByRole("link", { name: "Eventos externos" });
+  // Recolhido: faixa de ícones (o nome fica no link para leitores de tela) e o conteúdo ocupa o resto.
+  await expect(toggle).toBeVisible();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(link).toBeVisible();
+  await expect(nav.getByText("Eventos externos")).toHaveClass(/sr-only/);
   const title = await page.getByRole("heading", { level: 1 }).boundingBox();
   expect(title!.x).toBeLessThan(200);
-  // Mouse em cima: abre por cima da faixa e do conteúdo (por isso o mouse vai à posição,
-  // não ao botão, que fica coberto pelo menu aberto) e o link funciona.
-  const box = (await opener.boundingBox())!;
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await expect(panel).toHaveCSS("opacity", "1");
+  // Expandido: rótulos e grupos visíveis; o estado continua ao navegar dentro do painel.
+  await toggle.click();
+  await expect(page.getByRole("button", { name: "Recolher menu" })).toHaveAttribute("aria-expanded", "true");
+  await expect(nav.getByText("Moderação")).toBeVisible();
   await link.click();
   await page.waitForURL(/\/admin\/eventos-externos/);
-  // Mouse fora: fecha de novo.
-  await page.mouse.move(900, 600);
-  await expect(panel).toHaveCSS("opacity", "0");
+  await expect(link).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("button", { name: "Recolher menu" })).toBeVisible();
 });

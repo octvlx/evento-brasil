@@ -10,6 +10,9 @@ import { SmartEventSearch } from "./smart-event-search";
 // Áreas com layout próprio: sem a busca pública no topo.
 const HIDDEN = ["/admin", "/organizador", "/checkout", "/check-in", "/pedido"];
 
+/** Evento que abre a busca do celular a partir de outro lugar (o "Buscar" da barra inferior). */
+export const OPEN_SEARCH_EVENT = "ticket24:abrir-busca";
+
 export const headerSearchHidden = (pathname: string) => HIDDEN.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 
 /** Campo da busca inteligente no header (desktop), com atalho "/" ou Ctrl/⌘+K. */
@@ -37,8 +40,19 @@ export function HeaderSearchMobile() {
   const pathname = usePathname();
   const [openFor, setOpenFor] = useState<string | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  // Quem abriu a busca (a lupa ou o "Buscar" da barra inferior) recebe o foco de volta.
+  const opener = useRef<HTMLElement | null>(null);
   // Fecha sozinho ao mudar de página.
   const open = openFor === pathname && !headerSearchHidden(pathname);
+
+  useEffect(() => {
+    const openFromElsewhere = () => {
+      opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setOpenFor(pathname);
+    };
+    window.addEventListener(OPEN_SEARCH_EVENT, openFromElsewhere);
+    return () => window.removeEventListener(OPEN_SEARCH_EVENT, openFromElsewhere);
+  }, [pathname]);
 
   useEffect(() => {
     if (!open) return;
@@ -63,11 +77,12 @@ export function HeaderSearchMobile() {
       }
     };
     window.addEventListener("keydown", onKey);
-    const button = trigger.current;
+    const back = opener.current?.isConnected ? opener.current : trigger.current;
     return () => {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", onKey);
-      button?.focus({ preventScroll: true });
+      back?.focus({ preventScroll: true });
+      opener.current = null;
     };
   }, [open]);
 
