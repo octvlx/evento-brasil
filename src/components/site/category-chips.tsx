@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { cn } from "@/lib/utils";
+import { ChipScroller } from "./chip-scroller";
 
 export function CategoryChips({
   categories,
@@ -15,21 +16,27 @@ export function CategoryChips({
   /** Uma linha só (rolagem lateral) e chips menores: a busca compacta da home. */
   compact?: boolean;
 }) {
-  const base = cn("shrink-0 rounded-full font-semibold transition", compact ? "px-3 py-1.5 text-xs" : "px-4 py-2 text-sm");
+  const base = cn(
+    "shrink-0 snap-start rounded-full font-semibold transition focus-visible:outline-offset-2",
+    compact ? "px-3.5 py-1.5 text-xs" : "px-4 py-2 text-sm",
+  );
+  // Ativo com contraste forte: limão sobre a noite (hero) ou noite sobre o claro.
   const styles =
     tone === "hero"
-      ? { on: "bg-white text-primary", off: "bg-white/10 text-white hover:bg-white/20 ring-1 ring-white/20" }
-      : { on: "bg-secondary text-secondary-foreground", off: "bg-muted text-foreground hover:bg-border" };
+      ? { on: "bg-lime text-night shadow-glow-lime", off: "bg-white/10 text-white/85 ring-1 ring-white/20 hover:bg-white/20 hover:text-white" }
+      : { on: "bg-night text-white shadow-card", off: "bg-muted text-foreground hover:bg-border" };
+  const chip = (href: string, label: string, isActive: boolean) => (
+    <Link key={href} href={href} className={cn(base, isActive ? styles.on : styles.off)} aria-current={isActive ? "page" : undefined}>
+      {label}
+    </Link>
+  );
   return (
-    <nav aria-label="Categorias" className={cn("scrollbar-none -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0", !compact && "sm:flex-wrap")}>
-      <Link href={hrefFor()} className={cn(base, !active ? styles.on : styles.off)} aria-current={!active ? "page" : undefined}>
-        Todos
-      </Link>
-      {categories.map((c) => (
-        <Link key={c.slug} href={hrefFor(c.slug)} className={cn(base, active === c.slug ? styles.on : styles.off)} aria-current={active === c.slug ? "page" : undefined}>
-          {c.name}
-        </Link>
-      ))}
-    </nav>
+    <ChipScroller label="Categorias" className={cn("-mx-4 sm:mx-0", !compact && "sm:overflow-visible")}>
+      {/* py: espaço para o brilho e o anel de foco não serem cortados pela rolagem. */}
+      <div className={cn("flex w-max gap-2 px-4 py-1.5 sm:px-0", !compact && "sm:w-auto sm:flex-wrap")}>
+        {chip(hrefFor(), "Todos", !active)}
+        {categories.map((c) => chip(hrefFor(c.slug), c.name, active === c.slug))}
+      </div>
+    </ChipScroller>
   );
 }

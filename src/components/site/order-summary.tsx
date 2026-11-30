@@ -43,10 +43,14 @@ export function OrderSummary({
         <dd className="tabular-nums">{formatBRL(subtotalCents)}</dd>
       </div>
       <div className="flex justify-between text-muted-foreground">
-        <dt>Taxa de serviço</dt>
+        <dt>
+          Taxa de serviço
+          {/* O que é a taxa, sem esconder: já está somada no total abaixo. */}
+          {serviceFeeCents > 0 && <span className="block text-xs font-normal">Paga por quem compra; cobre a plataforma e o processamento do pagamento.</span>}
+        </dt>
         <dd className="tabular-nums">{serviceFeeCents ? formatBRL(serviceFeeCents) : "Isenta"}</dd>
       </div>
-      <div className="flex justify-between border-t border-border pt-2 text-base font-bold">
+      <div className="flex items-baseline justify-between border-t border-border pt-3 text-base font-bold">
         <dt>Total</dt>
         <dd className="tabular-nums">{formatBRL(totalCents)}</dd>
       </div>

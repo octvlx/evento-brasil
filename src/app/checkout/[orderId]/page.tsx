@@ -3,8 +3,9 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { Suspense } from "react";
 import QRCode from "qrcode";
-import { CalendarDays, FlaskConical } from "lucide-react";
+import { CalendarDays, Lock, FlaskConical } from "lucide-react";
 import { Alert, Card, Skeleton } from "@/components/ui/primitives";
+import { CheckoutSteps } from "@/components/site/checkout-steps";
 import { OrderSummary } from "@/components/site/order-summary";
 import { CheckoutPanel } from "@/features/orders/checkout-panel";
 import { db } from "@/server/db";
@@ -22,6 +23,7 @@ export const metadata: Metadata = { title: "Pagamento", robots: { index: false }
 export default function CheckoutPage({ params }: PageProps<"/checkout/[orderId]">) {
   return (
     <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
+      <CheckoutSteps current="Pagamento" className="mb-5" />
       <h1 className="font-display text-3xl font-extrabold tracking-tight">Pagamento</h1>
       <Suspense fallback={<Skeleton className="mt-6 h-96" />}>
         <Checkout params={params} />
@@ -82,16 +84,25 @@ async function Checkout({ params }: { params: Promise<{ orderId: string }> }) {
           termsPending={termsPending}
         />}
       </div>
-      <Card className="h-fit p-5">
-        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Pedido {order.publicCode}</p>
-        <h2 className="mt-1 font-display text-lg font-bold">{order.event.title}</h2>
-        <p className="mb-4 mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
-          <CalendarDays className="size-4" aria-hidden /> {formatEventDateTime(order.event.startsAt, order.event.timezone)}
-        </p>
+      {/* Resumo com cara de ingresso: topo escuro, picote e os valores gravados pelo servidor. */}
+      <Card className="h-fit overflow-hidden p-0 lg:sticky lg:top-24">
+        <div className="bg-night px-5 py-4 text-white">
+          <p className="text-xs font-semibold uppercase tracking-wide text-white/60">Pedido {order.publicCode}</p>
+          <h2 className="mt-1 font-display text-lg font-bold">{order.event.title}</h2>
+          <p className="mt-1 flex items-center gap-1.5 text-sm text-white/75">
+            <CalendarDays className="size-4 text-lime" aria-hidden /> {formatEventDateTime(order.event.startsAt, order.event.timezone)}
+          </p>
+        </div>
+        <div className="h-0 border-t-2 border-dashed border-border" aria-hidden />
+        <div className="p-5">
         <OrderSummary items={order.items} subtotalCents={order.subtotalCents} serviceFeeCents={order.serviceFeeCents} totalCents={order.totalCents} discountCents={order.discountCents} couponCode={order.couponCode} />
         <p className="mt-4 text-xs text-muted-foreground">
           Vendido por {order.event.organization.name}. A plataforma intermedeia a venda; a realização do evento é responsabilidade do organizador.
         </p>
+        <p className="mt-3 flex items-center gap-1.5 text-xs font-semibold text-success">
+          <Lock className="size-3.5" aria-hidden /> Ingressos emitidos só depois da confirmação do pagamento.
+        </p>
+        </div>
       </Card>
     </div>
   );
