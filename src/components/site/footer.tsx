@@ -10,7 +10,7 @@ export function SiteFooter() {
   // preview). Em produção, com o Mercado Pago, ele dizia ao comprador que tudo era fictício.
   const simulated = getPaymentAdapter().isSimulated;
   return (
-    <footer className="mt-20 print:hidden bg-night pb-24 text-white md:pb-0">
+    <footer className="mt-20 print:hidden bg-night pb-[calc(6.5rem+env(safe-area-inset-bottom))] text-white md:pb-0">
       <div className="mx-auto grid max-w-7xl gap-10 px-4 py-12 sm:px-6 md:grid-cols-4">
         <div className="space-y-3">
           <Logo inverted />

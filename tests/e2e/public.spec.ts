@@ -235,17 +235,14 @@ test("canal de cancelamento/arrependimento: rodapé, Meus ingressos e Central de
   await expect(page.getByRole("link", { name: "Cancelar compra / arrependimento" }).first()).toHaveAttribute("href", "/ajuda#cancelamento");
 });
 
-test("meus pedidos: menu da conta, lista de pedidos anteriores e filtro", async ({ page, isMobile }) => {
+test("meus pedidos: menu da conta, lista de pedidos anteriores e filtro", async ({ page }) => {
   await page.goto("/meus-pedidos");
   await expect(page).toHaveURL(/\/entrar\?next=%2Fmeus-pedidos/);
 
   await login(page, USERS.customer, "/");
-  if (isMobile) {
-    await page.getByRole("navigation", { name: "Navegação principal" }).getByRole("link", { name: "Pedidos" }).click();
-  } else {
-    await page.locator("summary", { hasText: "Menu da conta" }).click();
-    await page.getByRole("link", { name: "Meus pedidos" }).click();
-  }
+  // Celular e desktop: os pedidos ficam no menu da conta (a barra inferior leva a Ingressos).
+  await page.locator("summary", { hasText: "Menu da conta" }).click();
+  await page.getByRole("navigation", { name: "Conta" }).getByRole("link", { name: "Meus pedidos" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Meus pedidos" })).toBeVisible();
   const orders = page.locator('main a[href^="/pedido/"]:visible');
   await expect(orders.first()).toBeVisible();
