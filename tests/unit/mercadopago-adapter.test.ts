@@ -441,6 +441,20 @@ describe("Mercado Pago Checkout Pro adapter", () => {
     const unsigned = await ipn("data.id=987&type=payment");
     expect(unsigned).toMatchObject({ valid: false });
     expect(unsigned).not.toHaveProperty("ignore");
+    // O motivo registra só o formato (nomes dos parâmetros e cabeçalhos presentes), nunca valores.
+    const reason = (unsigned as { reason: string }).reason;
+    expect(reason).toContain('"params":"data.id,type"');
+    expect(reason).toContain('"signature":false');
+    expect(reason).not.toContain("987");
+  });
+
+  it("falha sem resposta HTTP registra o passo, sem dados do provedor", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const findUnique = (db as unknown as { payment: { findUnique: ReturnType<typeof vi.fn> } }).payment.findUnique;
+    findUnique.mockResolvedValueOnce({ id: "pay-1", providerPreferenceId: null, order: { organizationId: "org-1" } });
+    await expect(adapter().findPaymentByReference("key-1")).rejects.toMatchObject({ code: "PROVIDER_ERROR" });
+    expect(warn).toHaveBeenCalledWith(`[mercadopago] ${JSON.stringify({ phase: "lookup_failed", step: "payment_without_preference", paymentId: "pay-1" })}`);
+    warn.mockRestore();
   });
 
   it("recusa ts fora da janela (aviso capturado e reenviado) e aceita ts em segundos", async () => {
