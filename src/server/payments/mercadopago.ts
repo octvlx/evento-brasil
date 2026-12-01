@@ -32,6 +32,22 @@ function providerDiagnostic(
   // Uma linha de texto: o log de desenvolvimento do Next serializa objetos como "{}".
   console.warn(`[mercadopago] ${JSON.stringify({ phase, ...details })}`);
 }
+/**
+ * Falha sem resposta de erro HTTP (dado nosso ausente ou resposta 200 em formato
+ * inesperado): registra QUAL passo falhou, sem dados do provedor, e devolve o erro genérico.
+ */
+function lookupFailure(step: string, details: Record<string, string | number | undefined> = {}) {
+  providerDiagnostic("lookup_failed", { step, ...details });
+  return providerError();
+}
+/**
+ * Formato de um aviso recusado, para identificar variantes do Mercado Pago: só os NOMES
+ * dos parâmetros e se os cabeçalhos vieram (nunca valores, ids ou assinatura).
+ */
+export function webhookShape(url: URL, signature: string | null, requestId: string | null) {
+  const names = [...new Set([...url.searchParams.keys()].map((k) => safeDiagnosticCode(k) ?? "?"))].sort().slice(0, 10);
+  return JSON.stringify({ params: names.join(",") || "-", signature: Boolean(signature), requestId: Boolean(requestId) });
+}
 function safeDiagnosticCode(value: string | number | undefined) {
   const text = value === undefined ? undefined : String(value);
   return text && /^[A-Za-z0-9_.-]{1,80}$/.test(text) ? text : undefined;
@@ -470,7 +486,7 @@ export class MercadoPagoAdapter implements PaymentProviderAdapter {
       `/merchant_orders/search?preference_id=${encodeURIComponent(payment.providerPreferenceId)}`,
       accessToken,
     ));
-    if (!merchantOrders.success) throw providerError();
+    if (!merchantOrders.success) throw lookupFailure("merchant_orders_unexpected_shape", { paymentId: payment.id });
     const ids = new Set<string>();
     for (const order of merchantOrders.data.elements ?? []) {
       if (order.external_reference && order.external_reference !== payment.id) continue;
@@ -483,17 +499,17 @@ export class MercadoPagoAdapter implements PaymentProviderAdapter {
         `/v1/payments/search?external_reference=${encodeURIComponent(payment.id)}&limit=10`,
         accessToken,
       ));
-      if (!search.success) throw providerError();
+      if (!search.success) throw lookupFailure("payments_search_unexpected_shape", { paymentId: payment.id });
       for (const result of search.data.results) ids.add(result.id);
     }
-    if (ids.size > 10) throw providerError();
+    if (ids.size > 10) throw lookupFailure("too_many_candidates", { paymentId: payment.id, candidates: ids.size });
     if (ids.size === 0) return null;
     const snapshots: ProviderPaymentSnapshot[] = [];
     for (const id of ids) {
       const snapshot = toSnapshot(await requestJson(`/v1/payments/${encodeURIComponent(id)}`, accessToken));
       if (snapshot.externalReference === payment.id) snapshots.push(snapshot);
     }
-    if (snapshots.length === 0) throw providerError();
+    if (snapshots.length === 0) throw lookupFailure("no_candidate_with_reference", { paymentId: payment.id, candidates: ids.size });
     // Um checkout pode ter várias tentativas (cartão recusado, depois saldo aprovado):
     // a tentativa que movimentou dinheiro prevalece sobre as recusadas.
     return snapshots.sort((a, b) => SNAPSHOT_PRIORITY[a.status] - SNAPSHOT_PRIORITY[b.status])[0];
@@ -511,12 +527,11 @@ export class MercadoPagoAdapter implements PaymentProviderAdapter {
       `/checkout/preferences/${encodeURIComponent(payment.providerPreferenceId)}`,
       accessToken,
     ));
-    if (!preference.success || preference.data.external_reference !== payment.id) {
-      throw providerError();
-    }
+    if (!preference.success) throw lookupFailure("preference_unexpected_shape", { paymentId: payment.id });
+    if (preference.data.external_reference !== payment.id) throw lookupFailure("preference_reference_mismatch", { paymentId: payment.id });
     const expiresAt = providerDate(preference.data.expiration_date_to);
     // Sem data de vencimento não há quando concluir: segue como falha a investigar.
-    if (!expiresAt) throw providerError();
+    if (!expiresAt) throw lookupFailure("preference_without_expiration", { paymentId: payment.id });
     const definitiveAt = new Date(expiresAt.getTime() + 24 * 60 * 60 * 1000);
     // Checkout abandonado ainda na janela: esperado, não é falha do provedor.
     if (Date.now() <= definitiveAt.getTime()) throw new PaymentNotYetFoundError(definitiveAt);
@@ -532,7 +547,8 @@ export class MercadoPagoAdapter implements PaymentProviderAdapter {
         order: { select: { organizationId: true } },
       },
     });
-    if (!payment || !payment.providerPreferenceId) throw providerError();
+    if (!payment) throw lookupFailure("payment_not_found");
+    if (!payment.providerPreferenceId) throw lookupFailure("payment_without_preference", { paymentId: payment.id });
     const accessToken = await getMercadoPagoAccessToken(this.db, payment.order.organizationId);
     return { payment: { id: payment.id, providerPreferenceId: payment.providerPreferenceId }, accessToken };
   }
@@ -584,7 +600,7 @@ export class MercadoPagoAdapter implements PaymentProviderAdapter {
       return { valid: false, ignore: true, reason: "IPN sem assinatura (formato antigo)" };
     }
     if (!signature || !requestId || !dataId) {
-      return { valid: false, reason: "assinatura ou identificadores ausentes" };
+      return { valid: false, reason: `assinatura ou identificadores ausentes ${webhookShape(req.url, signature, requestId)}` };
     }
     const parts = new Map<string, string>();
     for (const component of signature.split(",")) {
