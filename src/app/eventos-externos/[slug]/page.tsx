@@ -30,8 +30,9 @@ export async function generateMetadata({ params }: PageProps<"/eventos-externos/
     description: `${e.title}${where}, ${formatDateShort(e.startsAt, e.timezone)}. Evento externo com ingressos vendidos pela ${e.source.name}.`,
     alternates: { canonical: `/eventos-externos/${e.slug}` },
     ...(e.coverImageUrl ? { openGraph: { images: [e.coverImageUrl] } } : {}),
-    // Só indexa com conteúdo suficiente (publicado, ativo, futuro, com cidade e UF).
-    robots: isIndexableExternal(e) ? { index: true, follow: false } : { index: false, follow: false },
+    // Só indexa com conteúdo suficiente (publicado, ativo, futuro, com cidade e UF). Segue os
+    // links internos (cidade, eventos); o de compra externa já é rel="nofollow".
+    robots: isIndexableExternal(e) ? { index: true, follow: true } : { index: false, follow: true },
   };
 }
 
@@ -82,7 +83,16 @@ async function Content({ params }: { params: PageProps<"/eventos-externos/[slug]
         <Link href="/eventos" className="rounded hover:text-foreground hover:underline">
           Eventos
         </Link>{" "}
-        › <span className="text-foreground">Evento externo</span>
+        ›{" "}
+        {e.city && (
+          <>
+            <Link href={`/cidades/${e.city.slug}`} className="rounded hover:text-foreground hover:underline">
+              {e.city.name}
+            </Link>{" "}
+            ›{" "}
+          </>
+        )}
+        <span className="text-foreground">Evento externo</span>
       </nav>
 
       <div className={`relative overflow-hidden rounded-3xl text-white ${e.coverImageUrl ? "bg-night" : "bg-hero p-6 sm:p-8"}`}>

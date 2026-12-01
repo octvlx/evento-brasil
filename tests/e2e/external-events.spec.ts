@@ -31,6 +31,9 @@ test.describe("eventos externos", () => {
     await expect(page.getByRole("heading", { level: 1, name: TITLE })).toBeVisible();
     await expect(page.getByText("Evento externo", { exact: true }).first()).toBeVisible();
     await expect(page.getByText("Ingressos na Duoticket").first()).toBeVisible();
+    // SEO: indexa e segue os links internos; a trilha leva à página da cidade.
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "index, follow");
+    await expect(page.getByRole("navigation", { name: "Trilha de navegação" }).getByRole("link", { name: "São Paulo" })).toHaveAttribute("href", "/cidades/sao-paulo-sp");
     await expect(page.getByText("Horário não informado pela fonte.")).toBeVisible();
     await expect(page.getByText("Preço não informado aqui: confira no site oficial.")).toBeVisible();
     await expect(page.getByText(/não organiza este evento, não vende os ingressos/)).toBeVisible();

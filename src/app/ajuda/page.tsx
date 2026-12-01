@@ -16,6 +16,7 @@ import { formatDateShort } from "@/lib/datetime";
 export const metadata: Metadata = {
   title: "Central de ajuda",
   description: "Respostas sobre compra, ingressos, transferência, cancelamento, reembolso, meia-entrada e taxas na TICKET24.",
+  alternates: { canonical: "/ajuda" },
 };
 
 // Âncoras usadas por links do site: #cancelamento (CANCEL_HELP_HREF), #transferencia,
