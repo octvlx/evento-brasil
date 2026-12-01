@@ -769,7 +769,7 @@ export async function suggestExternalEvents(db: Db, text: string, opts: { cityId
 
 /** Página pública: só publicado. Cancelado/ausente/encerrado ainda abre, com o aviso certo. */
 export async function getPublicExternalEvent(db: Db, slug: string) {
-  return db.externalEvent.findFirst({ where: { slug, review: "PUBLISHED", source: { status: { not: "NEEDS_AUTHORIZATION" } } }, include: { source: { select: { name: true, homeUrl: true, key: true } } } });
+  return db.externalEvent.findFirst({ where: { slug, review: "PUBLISHED", source: { status: { not: "NEEDS_AUTHORIZATION" } } }, include: { source: { select: { name: true, homeUrl: true, key: true } }, city: { select: { slug: true, name: true, state: true } } } });
 }
 
 /** Conteúdo suficiente para indexar: publicado, ativo, futuro, com cidade e UF. */
