@@ -85,6 +85,9 @@ test("página da categoria na cidade: texto próprio, trilha, links e endereço 
   // Faixa da vitrine da cidade leva à página da categoria.
   await page.goto("/cidades/franca-sp");
   await expect(page.locator('a[href="/cidades/franca-sp/esportes"]').first()).toBeAttached();
+  // Categoria sem evento na cidade não é linkada (seria uma página noindex e vazia).
+  await expect(page.getByRole("navigation", { name: "Categorias em Franca" }).getByRole("link", { name: "Esportes em Franca" })).toBeVisible();
+  await expect(page.locator('a[href="/cidades/franca-sp/infantil"]')).toHaveCount(0);
   const xml = await (await page.request.get("/sitemap.xml")).text();
   expect(xml).toContain("/cidades/franca-sp/esportes</loc>");
 });
