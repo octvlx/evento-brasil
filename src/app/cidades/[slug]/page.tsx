@@ -9,7 +9,7 @@ import { CategoryChips } from "@/components/site/category-chips";
 import { EventGrid, EventGridSkeleton } from "@/components/site/event-card";
 import { EventShelf } from "@/components/site/event-shelf";
 import { db } from "@/server/db";
-import { cityShowcase, getPublicCity, listCategories, searchEvents, type DateFilter } from "@/server/services/catalog";
+import { cityCategorySlugs, cityShowcase, getPublicCity, listCategories, searchEvents, type DateFilter } from "@/server/services/catalog";
 import { cn } from "@/lib/utils";
 import { ExternalEventsSection } from "@/components/site/external-event-card";
 import { featuredExternalEvents, listPublicExternalEvents } from "@/server/services/external-events";
@@ -56,8 +56,10 @@ async function CityContent({ params, searchParams }: { params: Promise<{ slug: s
   await connection();
   const city = await getPublicCity(db, slug);
   if (!city) notFound();
-  const categories = await listCategories(db);
+  const [categories, withEvents] = await Promise.all([listCategories(db), cityCategorySlugs(db, slug)]);
   const categoria = categories.some((c) => c.slug === sp.categoria) ? sp.categoria : undefined;
+  // Chips e links só para categorias com evento na cidade (e a ativa, se houver).
+  const linkedCategories = categories.filter((c) => withEvents.has(c.slug) || c.slug === categoria);
   const data = PERIODS.find(([v]) => v === sp.data)?.[0];
   // Só a categoria: vai para a página própria da categoria na cidade (um endereço por recorte).
   if (categoria && !sp.data) permanentRedirect(`/cidades/${slug}/${categoria}`);
@@ -105,14 +107,16 @@ async function CityContent({ params, searchParams }: { params: Promise<{ slug: s
               </Link>
             ))}
           </nav>
-          <div className="mt-4">
-            <CategoryChips tone="hero" categories={categories} active={categoria} hrefFor={(c) => (c && !data ? `/cidades/${slug}/${c}` : cityHref(slug, { categoria: c, data }))} />
-          </div>
+          {linkedCategories.length > 0 && (
+            <div className="mt-4">
+              <CategoryChips tone="hero" categories={linkedCategories} active={categoria} hrefFor={(c) => (c && !data ? `/cidades/${slug}/${c}` : cityHref(slug, { categoria: c, data }))} />
+            </div>
+          )}
         </div>
       </section>
       <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
         {filtered ? <FilteredResults slug={slug} cityName={city.name} categoria={categoria} data={data} /> : <Showcase slug={slug} cityName={city.name} />}
-        {!filtered && <CityAgenda slug={slug} cityName={city.name} state={city.state} categories={categories} />}
+        {!filtered && <CityAgenda slug={slug} cityName={city.name} state={city.state} categories={linkedCategories} />}
       </div>
     </>
   );
@@ -132,13 +136,15 @@ function CityAgenda({ slug, cityName, state, categories }: { slug: string; cityN
         Veja o que está rolando em {cityName}: a agenda reúne os eventos com ingressos na TICKET24 e outros eventos da cidade, com data, local e preço. Filtre por hoje, amanhã ou
         fim de semana e pague com PIX ou cartão; o ingresso chega no celular com QR Code para a entrada.
       </p>
-      <nav aria-label={`Categorias em ${cityName}`} className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-sm">
-        {categories.map((c) => (
-          <Link key={c.slug} href={`/cidades/${slug}/${c.slug}`} className="font-semibold text-secondary hover:underline">
-            {c.name} em {cityName}
-          </Link>
-        ))}
-      </nav>
+      {categories.length > 0 && (
+        <nav aria-label={`Categorias em ${cityName}`} className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-sm">
+          {categories.map((c) => (
+            <Link key={c.slug} href={`/cidades/${slug}/${c.slug}`} className="font-semibold text-secondary hover:underline">
+              {c.name} em {cityName}
+            </Link>
+          ))}
+        </nav>
+      )}
     </section>
   );
 }

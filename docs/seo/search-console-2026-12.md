@@ -132,3 +132,18 @@ refazer esta análise com o relatório de Desempenho depois de 4 semanas.
 - Exportar as URLs de exemplo de cada motivo (clicar na linha → ⬇) para confirmar as
   suspeitas de 5xx, 404 e "Rastreada, mas não indexada".
 - Repetir a análise com Desempenho → Consultas/Páginas quando houver volume.
+
+## 3. Detalhe: "Excluída pela tag noindex" (58 URLs, exportadas em 01/12/2026)
+
+Todas são noindex de propósito; nenhuma página que deveria aparecer no Google está aqui.
+
+| Grupo | URLs | Por que é noindex | Ação |
+|---|---|---|---|
+| `/cidades/<cidade>/<categoria>` sem evento | ~31 | Categoria vazia na cidade (eventos externos não têm categoria) | A página da cidade passa a linkar só categorias com evento (PR desta análise) |
+| `/cidades/<cidade>?categoria=<categoria>` | ~13 | Endereço antigo: redireciona (308) para `/cidades/<cidade>/<categoria>`, que está vazia | Some com o item acima, quando o Google rastrear de novo |
+| `/eventos?cidade=…` e `/eventos?categoria=…` | 4 | Lista com filtros: noindex, follow | Nenhuma (esperado) |
+| `/eventos-externos/<slug>/ir` | 10 | Saída para o site externo: X-Robots-Tag noindex; o link já é rel="nofollow" | Nenhuma (esperado) |
+| `/eventos-externos/<slug>` encerrados | 2 | Evento de 26/11 já passou | Nenhuma (esperado) |
+
+Não é preciso clicar em "Validar correção" neste motivo: ele deve encolher sozinho conforme o
+Google deixa de encontrar links para as categorias vazias.

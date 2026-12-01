@@ -700,6 +700,20 @@ export async function cityCategoryOverview(db: Db, citySlug: string, categorySlu
 }
 
 /** Pares cidade × categoria com evento público, para o sitemap. */
+/**
+ * Categorias com evento à venda na cidade (mesmo recorte da busca por cidade). A página da
+ * cidade só linka essas: categoria vazia é noindex e só gasta rastreamento do Google.
+ */
+export async function cityCategorySlugs(db: Db, citySlug: string, now = new Date()): Promise<Set<string>> {
+  const groups = await db.event.groupBy({
+    by: ["categoryId"],
+    where: { AND: [publicEventWhere(now), { OR: [{ city: { slug: citySlug } }, { venue: { city: { slug: citySlug } } }] }] },
+  });
+  if (!groups.length) return new Set();
+  const categories = await db.eventCategory.findMany({ where: { id: { in: groups.map((g) => g.categoryId) } }, select: { slug: true } });
+  return new Set(categories.map((c) => c.slug));
+}
+
 export async function listCityCategoryEntries(db: Db, now = new Date()) {
   const groups = await db.event.groupBy({ by: ["cityId", "categoryId"], where: { ...publicEventWhere(now), cityId: { not: null } } });
   if (!groups.length) return [];
