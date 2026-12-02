@@ -84,4 +84,21 @@ describe("QR do Google Wallet (EB3)", () => {
     const later = new Date(Date.now() + WALLET_TOTP_LIMIT.windowMs + 60_000);
     expect((await checkInTicket(db, owner, event.id, walletQr(tickets[0], later), later)).result).toBe("ADMITTED");
   });
+
+  it("códigos errados lidos na portaria de OUTRO evento não travam o QR da carteira", async () => {
+    const { owner, event, tickets } = await setup();
+    // Outro organizador, com o próprio evento e a própria portaria.
+    const rival = await makeUser();
+    const rivalEvent = await makeEvent(await makeOrg(rival), { startsInDays: 5 });
+    const good = walletQr(tickets[0]);
+    const wrong = (i: number) => {
+      const digits = String(i).padStart(8, "0");
+      return good.slice(0, -8) + (digits === good.slice(-8) ? "99999999" : digits);
+    };
+    for (let i = 0; i < WALLET_TOTP_LIMIT.max + 2; i++) expect((await checkInTicket(db, rival, rivalEvent.id, wrong(i))).result).toBe("INVALID");
+    expect(await db.auditLog.count({ where: { action: WALLET_TOTP_LOCKED_AUDIT } })).toBe(0);
+    // Na portaria do próprio evento, o QR certo da carteira continua entrando.
+    expect((await checkInTicket(db, owner, event.id, good)).result).toBe("ADMITTED");
+  });
 });
+

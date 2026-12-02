@@ -90,7 +90,7 @@ async function OrderContent({ params, searchParams }: { params: Promise<{ orderI
   return (
     <>
       {order.status === "PAID" && !order.isSimulated && (
-        <AdTracking ids={{ metaPixelId: order.event.metaPixelId, ga4MeasurementId: order.event.ga4MeasurementId, googleAdsTag: order.event.googleAdsTag }} stage={{ kind: "purchase", eventId: order.eventId, orderId: order.id, publicCode: order.publicCode, valueCents: order.totalCents }} />
+        <AdTracking ids={{ metaPixelId: order.event.metaPixelId, ga4MeasurementId: order.event.ga4MeasurementId, googleAdsTag: order.event.googleAdsTag }} stage={{ kind: "purchase", eventId: order.eventId, orderId: order.id, publicCode: order.publicCode, valueCents: order.totalCents }} organizationId={order.organizationId} />
       )}
       {completedDraft && <ClearPurchasedCart eventId={order.eventId} idempotencyKey={completedDraft.idempotencyKey} />}
       <div className="flex items-start gap-4">

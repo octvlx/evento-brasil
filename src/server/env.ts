@@ -152,6 +152,13 @@ export function env(): Env {
         `Segredos de desenvolvimento usados em produção: ${devOnly.join(", ")}`,
       );
     }
+    // Portaria: só o QR dinâmico vale. O QR fixo (PDF, carteira, print) não pode ser
+    // religado por variável de ambiente em produção nem em Preview.
+    if (e.QR_STATIC_ACCEPTED) {
+      throw new Error(
+        "QR_STATIC_ACCEPTED=true não é permitido em produção: só o QR dinâmico vale na portaria.",
+      );
+    }
     if (
       e.PAYMENT_PROVIDER === "simulated" &&
       !e.ALLOW_SIMULATED_PAYMENTS_IN_PRODUCTION

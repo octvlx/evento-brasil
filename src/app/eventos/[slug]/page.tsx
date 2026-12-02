@@ -387,7 +387,7 @@ async function EventContent({ params }: { params: Promise<{ slug: string }> }) {
             </>
             )}
             <UtmCapture />
-            {!ended && <AdTracking ids={{ metaPixelId: event.metaPixelId, ga4MeasurementId: event.ga4MeasurementId, googleAdsTag: event.googleAdsTag }} stage={{ kind: "view", eventId: event.id, valueCents: minTotal }} />}
+            {!ended && <AdTracking ids={{ metaPixelId: event.metaPixelId, ga4MeasurementId: event.ga4MeasurementId, googleAdsTag: event.googleAdsTag }} stage={{ kind: "view", eventId: event.id, valueCents: minTotal }} organizationId={event.organizationId} />}
             </div>
             {!ended && (
               // Só o que vale de fato: as formas de pagamento ativas e o QR dinâmico na entrada.

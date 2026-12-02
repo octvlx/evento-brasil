@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hasAdTracking } from "@/lib/ad-tracking";
 import { adTrackingSchema } from "@/lib/ad-tracking-schema";
-import { fireStage, readConsent } from "@/features/tracking/ad-tracking";
+import { consentCookieValue, fireStage, MAX_CONSENT_ENTRIES, parseConsent, readConsent } from "@/features/tracking/ad-tracking";
 
 describe("formato dos IDs de medição", () => {
   it("aceita os formatos oficiais, tira espaços e transforma vazio em null", () => {
@@ -27,10 +27,35 @@ describe("formato dos IDs de medição", () => {
   it("hasAdTracking e leitura do cookie de consentimento", () => {
     expect(hasAdTracking({ metaPixelId: null, ga4MeasurementId: null, googleAdsTag: null })).toBe(false);
     expect(hasAdTracking({ metaPixelId: "1234567890", ga4MeasurementId: null, googleAdsTag: null })).toBe(true);
-    expect(readConsent("a=1; eb_consent=aceito; b=2")).toBe("aceito");
-    expect(readConsent("eb_consent=recusado")).toBe("recusado");
-    expect(readConsent("eb_consent=talvez")).toBeNull();
-    expect(readConsent("")).toBeNull();
+    expect(readConsent("orgA", "a=1; eb_consent=orgA:a.orgB:r; b=2")).toBe("aceito");
+    expect(readConsent("orgB", "eb_consent=orgA:a.orgB:r")).toBe("recusado");
+    expect(readConsent("orgC", "eb_consent=orgA:a.orgB:r")).toBeNull();
+    expect(readConsent("orgA", "eb_consent=orgA:talvez")).toBeNull();
+    expect(readConsent("orgA", "")).toBeNull();
+  });
+
+  it("consentimento por organizador: aceitar num não vale para outro; o formato antigo (global) pede de novo", () => {
+    // Formato antigo, de antes da escolha por organizador: ninguém fica liberado.
+    expect(readConsent("orgA", "eb_consent=aceito")).toBeNull();
+    const accepted = consentCookieValue("eb_consent=aceito", "orgA", "aceito");
+    expect(accepted).toBe("orgA:a");
+    const both = consentCookieValue(`eb_consent=${accepted}`, "orgB", "recusado");
+    expect(readConsent("orgA", `eb_consent=${both}`)).toBe("aceito");
+    expect(readConsent("orgB", `eb_consent=${both}`)).toBe("recusado");
+    // Mudar de ideia troca só a escolha daquele organizador.
+    const changed = consentCookieValue(`eb_consent=${both}`, "orgA", "recusado");
+    expect([...parseConsent(`eb_consent=${changed}`)]).toEqual([["orgB", "recusado"], ["orgA", "recusado"]]);
+    // Id fora do formato não entra no cookie (nada de ";" ou "=" injetado).
+    expect(consentCookieValue("", "x;y=z", "aceito")).toBe("");
+  });
+
+  it("o cookie guarda só as escolhas mais recentes", () => {
+    let value = "";
+    for (let i = 0; i < MAX_CONSENT_ENTRIES + 5; i++) value = consentCookieValue(`eb_consent=${value}`, `org${i}`, "aceito");
+    const choices = parseConsent(`eb_consent=${value}`);
+    expect(choices.size).toBe(MAX_CONSENT_ENTRIES);
+    expect(choices.has("org0")).toBe(false);
+    expect(choices.get(`org${MAX_CONSENT_ENTRIES + 4}`)).toBe("aceito");
   });
 });
 

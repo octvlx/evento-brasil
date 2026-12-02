@@ -69,9 +69,14 @@ async function recordWalletTotpFailure(tx: Tx, actor: Actor, ticket: { id: strin
   });
 }
 
-/** QR fixo (EB1) ainda aceito? Só para transição (QR_STATIC_ACCEPTED=true); o padrão é recusar. */
+/**
+ * QR fixo (EB1) ainda aceito? Só fora de produção, para testes da transição
+ * (QR_STATIC_ACCEPTED=true); o padrão é recusar. Em produção é sempre false: env() também
+ * recusa subir com a variável ligada.
+ */
 // Lido a cada chamada (não do env() em cache): os testes ligam e desligam a transição.
-export const staticQrAccepted = () => (process.env.QR_STATIC_ACCEPTED ?? (env().QR_STATIC_ACCEPTED ? "true" : "false")) === "true";
+export const staticQrAccepted = () =>
+  process.env.NODE_ENV !== "production" && (process.env.QR_STATIC_ACCEPTED ?? (env().QR_STATIC_ACCEPTED ? "true" : "false")) === "true";
 
 const MESSAGES: Record<CheckinResult, string> = {
   ADMITTED: "Entrada liberada",
@@ -214,7 +219,9 @@ export async function checkInTicket(
         }
         const signedBy = found ? await signingVersion(found, dynamic.verify) : null;
         if (!found || signedBy === null) {
-          if (found && dynamic.wallet) await recordWalletTotpFailure(tx, actor, found);
+          // Só conta para a trava a leitura feita na portaria do próprio evento: senão a equipe
+          // de outro evento (qualquer organizador) travaria o QR da carteira de ingressos alheios.
+          if (found && dynamic.wallet && found.eventId === eventId) await recordWalletTotpFailure(tx, actor, found);
           await record("INVALID", null);
           return { result: "INVALID" };
         }
