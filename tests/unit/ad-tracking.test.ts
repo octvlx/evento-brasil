@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hasAdTracking } from "@/lib/ad-tracking";
 import { adTrackingSchema } from "@/lib/ad-tracking-schema";
-import { consentCookieValue, fireStage, MAX_CONSENT_ENTRIES, parseConsent, readConsent } from "@/features/tracking/ad-tracking";
+import { consentCookieValue, fireStage, loadTrackers, MAX_CONSENT_ENTRIES, parseConsent, readConsent, scrubLocationForTrackers, trackerSafeUrl } from "@/features/tracking/ad-tracking";
 
 describe("formato dos IDs de medição", () => {
   it("aceita os formatos oficiais, tira espaços e transforma vazio em null", () => {
@@ -97,5 +97,44 @@ describe("eventos disparados", () => {
     fireStage({ metaPixelId: null, ga4MeasurementId: null, googleAdsTag: "AW-123456789" }, { kind: "purchase", eventId: "e", orderId: "o", publicCode: "P", valueCents: 100 }, null);
     expect(fbq).not.toHaveBeenCalled();
     expect(gtag.mock.calls.map((c) => c[1])).toEqual(["purchase"]);
+  });
+});
+
+describe("o que os medidores veem da página", () => {
+  it("URL só com caminho e utm_*: sem dados da volta do Mercado Pago nem fragmento", () => {
+    const back =
+      "https://ticket24.com.br/pedido/ord1?collection_id=123&collection_status=approved&payment_id=123&status=approved&external_reference=pay_abc&payment_type=account_money&merchant_order_id=9&preference_id=1-x&site_id=MLB&processing_mode=aggregator&merchant_account_id=null#ingressos";
+    expect(trackerSafeUrl(back)).toBe("https://ticket24.com.br/pedido/ord1");
+    expect(trackerSafeUrl("https://ticket24.com.br/eventos/show?utm_source=ig&ref=abc&utm_campaign=verao&utm_id=7")).toBe(
+      "https://ticket24.com.br/eventos/show?utm_source=ig&utm_campaign=verao",
+    );
+    expect(trackerSafeUrl("https://ticket24.com.br/checkout/ord1")).toBe("https://ticket24.com.br/checkout/ord1");
+  });
+
+  it("troca a URL no histórico só quando há algo a tirar", () => {
+    const replaceState = vi.fn();
+    scrubLocationForTrackers({ href: "https://ticket24.com.br/pedido/ord1?payment_id=1&external_reference=pay_abc" }, { replaceState });
+    expect(replaceState).toHaveBeenCalledWith(null, "", "https://ticket24.com.br/pedido/ord1");
+    replaceState.mockReset();
+    scrubLocationForTrackers({ href: "https://ticket24.com.br/eventos/show?utm_source=ig" }, { replaceState });
+    expect(replaceState).not.toHaveBeenCalled();
+  });
+
+  it("Meta: configuração automática desligada antes do init e sem PageView automático nas navegações", () => {
+    const head = { appendChild: vi.fn() };
+    vi.stubGlobal("window", {});
+    vi.stubGlobal("document", { head, querySelector: () => null, createElement: () => ({}) });
+    try {
+      loadTrackers({ metaPixelId: "998877665544332", ga4MeasurementId: null, googleAdsTag: null });
+      const fbq = (globalThis.window as Window).fbq!;
+      expect(fbq.disablePushState).toBe(true);
+      expect(fbq.queue).toEqual([
+        ["set", "autoConfig", false, "998877665544332"],
+        ["init", "998877665544332"],
+      ]);
+      expect(head.appendChild).toHaveBeenCalledWith(expect.objectContaining({ src: "https://connect.facebook.net/en_US/fbevents.js" }));
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
