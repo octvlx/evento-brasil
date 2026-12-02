@@ -9,7 +9,7 @@ import { env, isLiveProduction } from "../env";
 import { AppError, invalidState } from "../errors";
 import { audit } from "../audit";
 import { confirmPassword } from "../services/organization-deletion";
-import { mpDisconnectBlockedMessage, type MpDisconnectBlocker } from "@/lib/mercadopago-disconnect";
+import { MP_DISPUTE_WINDOW_DAYS, mpDisconnectBlockedMessage, type MpDisconnectBlocker } from "@/lib/mercadopago-disconnect";
 
 export const MP_COOKIE = "eb_mp_oauth";
 export const MP_TTL = 600;
@@ -101,16 +101,33 @@ export async function finishConnection(db: Db, actor: Actor, cookie: string, sta
   if (claimed.count !== 1) throw failure();
   if (denied) return "denied" as const;
   if (!code || code.length > 2048) throw failure();
-  await db.$transaction(async tx => {
+  return db.$transaction(async tx => {
     await lock(tx, flow.organizationId);
     // test_token=true: o Mercado Pago devolve credenciais de sandbox do vendedor (documentação de OAuth).
     const tokens = await requestTokens({ grant_type: "authorization_code", code, redirect_uri: flow.redirectUri, state, code_verifier: flow.verifier, test_token: sandboxTokens() ? "true" : "false" });
     await authorize(tx, actor, flow.organizationId);
     const data = stored(tokens);
+    // Troca de conta: as vendas da anterior ainda dependem dela (avisos tardios, reembolsos,
+    // conferência da conta recebedora). Só com as mesmas condições da desconexão.
+    const previous = await tx.mercadoPagoAccount.findUnique({ where: { organizationId: flow.organizationId }, select: { id: true, mercadoPagoUserId: true } });
+    if (previous && previous.mercadoPagoUserId !== data.mercadoPagoUserId) {
+      const blockers = await mercadoPagoDisconnectBlockers(tx, flow.organizationId);
+      const metadata = { from: previous.mercadoPagoUserId, to: data.mercadoPagoUserId, ...(blockers.length ? { blockers } : {}) };
+      await audit(tx, {
+        actorUserId: actor.id,
+        organizationId: flow.organizationId,
+        action: blockers.length ? "mercadopago.account_change_refused" : "mercadopago.account_changed",
+        entityType: "MercadoPagoAccount",
+        entityId: previous.id,
+        metadata,
+      });
+      // Recusada: os tokens da outra conta são descartados e a conexão atual fica como estava.
+      if (blockers.length) return "other_account" as const;
+    }
     await tx.mercadoPagoAccount.upsert({ where: { organizationId: flow.organizationId }, create: { organizationId: flow.organizationId, ...data }, update: { ...data, connectedAt: new Date() } });
     await syncAccountStatus(tx, flow.organizationId, data.mercadoPagoUserId);
+    return "connected" as const;
   }, { maxWait: 5000, timeout: 20000 });
-  return "connected" as const;
 }
 /** Server-only capability. Resolve organization from the trusted order, never a browser parameter. */
 export async function getMercadoPagoAccessToken(db: Db, organizationId: string) {
@@ -140,9 +157,12 @@ export async function getMercadoPagoAccessToken(db: Db, organizationId: string) 
 
 /** O que impede desconectar agora (lista vazia = pode). Regras em lib/mercadopago-disconnect.ts. */
 export async function mercadoPagoDisconnectBlockers(client: Db | Tx, organizationId: string, now = new Date()): Promise<MpDisconnectBlocker[]> {
-  const [pending, upcomingPaid, refunds, disputes, cancellations] = await Promise.all([
+  const disputeWindowStart = new Date(now.getTime() - MP_DISPUTE_WINDOW_DAYS * 86_400_000);
+  const [pending, upcomingPaid, recentPaid, refunds, disputes, cancellations] = await Promise.all([
     client.order.count({ where: { organizationId, status: "PENDING_PAYMENT", totalCents: { gt: 0 } } }),
     client.order.count({ where: { organizationId, status: "PAID", totalCents: { gt: 0 }, event: { endsAt: { gt: now } } } }),
+    // Venda recente paga de verdade: contestação e devolução ainda chegam por aviso do provedor.
+    client.order.count({ where: { organizationId, status: { in: ["PAID", "REFUNDED"] }, totalCents: { gt: 0 }, isSimulated: false, paidAt: { gte: disputeWindowStart } } }),
     client.refund.count({ where: { order: { organizationId }, status: { in: ["AWAITING_APPROVAL", "REQUESTED", "PROCESSING", "FAILED"] } } }),
     client.order.count({ where: { organizationId, status: { in: ["REFUND_PENDING", "DISPUTED"] } } }),
     client.cancellationRequest.count({ where: { organizationId, status: "OPEN" } }),
@@ -150,6 +170,7 @@ export async function mercadoPagoDisconnectBlockers(client: Db | Tx, organizatio
   const blockers: MpDisconnectBlocker[] = [];
   if (pending) blockers.push("PENDING_PAYMENTS");
   if (upcomingPaid) blockers.push("UPCOMING_PAID_ORDERS");
+  if (recentPaid) blockers.push("RECENT_PAID_ORDERS");
   if (refunds) blockers.push("OPEN_REFUNDS");
   if (disputes) blockers.push("OPEN_DISPUTES");
   if (cancellations) blockers.push("OPEN_CANCELLATIONS");

@@ -40,12 +40,20 @@ async function withPassword(user: { id: string }) {
   return db.user.update({ where: { id: user.id }, data: { passwordHash: await hashPassword(PASSWORD) } });
 }
 
-async function connect(user: Awaited<ReturnType<typeof makeUser>>, orgId: string) {
+/** Autoriza a conta `userId` do Mercado Pago (padrão: a mesma do setup) e devolve o resultado. */
+async function authorizeAccount(user: Awaited<ReturnType<typeof makeUser>>, orgId: string, userId = tokens.user_id) {
   const flow = await beginConnection(db, user, orgId);
   const state = new URL(flow.url).searchParams.get("state")!;
-  vi.stubGlobal("fetch", vi.fn(async () => Response.json(tokens)));
-  await expect(finishConnection(db, user, flow.cookie, state, "code")).resolves.toBe("connected");
-  vi.unstubAllGlobals();
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...tokens, user_id: userId })));
+  try {
+    return await finishConnection(db, user, flow.cookie, state, "code");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+}
+
+async function connect(user: Awaited<ReturnType<typeof makeUser>>, orgId: string) {
+  expect(await authorizeAccount(user, orgId)).toBe("connected");
 }
 
 async function setup() {
@@ -158,5 +166,72 @@ describe("desconectar a conta Mercado Pago", () => {
     expect(await mercadoPagoDisconnectBlockers(db, org.id)).toEqual([]);
     await disconnectMercadoPago(db, owner, org.id, { password: PASSWORD });
     expect((await db.mercadoPagoAccount.findUniqueOrThrow({ where: { organizationId: org.id } })).revokedAt).not.toBeNull();
+  });
+
+  it("recusa com venda paga de verdade nos últimos 180 dias, mesmo de evento encerrado (contestação ainda pode chegar)", async () => {
+    const { owner, org } = await setup();
+    await db.organization.update({ where: { id: org.id }, data: { paymentProvider: "simulated", paymentAccountStatus: "SIMULATED" } });
+    const event = await makeEvent(org);
+    const { order } = await buyAndPay(await makeBuyerReady(await makeUser()), event.id, [{ ticketTypeId: event.ticketTypes[0].id, quantity: 1 }]);
+    await endEvent(event.id);
+    // Como uma venda real pelo Mercado Pago (as fixtures pagam pelo simulador).
+    const paidAt = new Date(Date.now() - 10 * DAY);
+    await db.order.update({ where: { id: order.id }, data: { isSimulated: false, paidAt } });
+
+    expect(await mercadoPagoDisconnectBlockers(db, org.id)).toEqual(["RECENT_PAID_ORDERS"]);
+    await expect(disconnectMercadoPago(db, owner, org.id, { password: PASSWORD })).rejects.toThrow(/contestar/);
+    expect((await db.mercadoPagoAccount.findUniqueOrThrow({ where: { organizationId: org.id } })).revokedAt).toBeNull();
+
+    // Reembolsada também conta: o aviso do provedor ainda pode chegar.
+    await db.order.update({ where: { id: order.id }, data: { status: "REFUNDED" } });
+    expect(await mercadoPagoDisconnectBlockers(db, org.id)).toEqual(["RECENT_PAID_ORDERS"]);
+
+    // Passado o prazo (180 dias do pagamento), libera.
+    expect(await mercadoPagoDisconnectBlockers(db, org.id, new Date(paidAt.getTime() + 181 * DAY))).toEqual([]);
+  });
+});
+
+describe("conectar outra conta Mercado Pago", () => {
+  it("recusa a troca enquanto a conta atual tem dinheiro em andamento; a conexão atual fica intacta", async () => {
+    const { owner, org } = await setup();
+    const event = await makeEvent(org);
+    await createOrder(db, await makeBuyerReady(await makeUser()), orderInput(event.id, [{ ticketTypeId: event.ticketTypes[0].id, quantity: 1 }]), mpCheckout);
+    const before = await db.mercadoPagoAccount.findUniqueOrThrow({ where: { organizationId: org.id } });
+
+    expect(await authorizeAccount(owner, org.id, 999)).toBe("other_account");
+    const after = await db.mercadoPagoAccount.findUniqueOrThrow({ where: { organizationId: org.id } });
+    expect(after).toMatchObject({ mercadoPagoUserId: "789", accessTokenEncrypted: before.accessTokenEncrypted, revokedAt: null });
+    const log = await db.auditLog.findFirstOrThrow({ where: { action: "mercadopago.account_change_refused" } });
+    expect(log).toMatchObject({ actorUserId: owner.id, organizationId: org.id, entityId: before.id });
+    expect(log.metadata).toMatchObject({ from: "789", to: "999", blockers: ["PENDING_PAYMENTS"] });
+
+    // A mesma conta reconecta normalmente, mesmo com pendências.
+    expect(await authorizeAccount(owner, org.id)).toBe("connected");
+  });
+
+  it("recusa a troca depois de desconectar se ainda houver venda recente da conta anterior", async () => {
+    const { owner, org } = await setup();
+    // Venda de evento encerrado, paga pelo simulador das fixtures: não impede a desconexão.
+    await db.organization.update({ where: { id: org.id }, data: { paymentProvider: "simulated", paymentAccountStatus: "SIMULATED" } });
+    const event = await makeEvent(org);
+    const { order } = await buyAndPay(await makeBuyerReady(await makeUser()), event.id, [{ ticketTypeId: event.ticketTypes[0].id, quantity: 1 }]);
+    await endEvent(event.id);
+    await disconnectMercadoPago(db, owner, org.id, { password: PASSWORD });
+    // Passa a ser uma venda real recente da conta anterior (ex.: PIX confirmado tarde).
+    await db.order.update({ where: { id: order.id }, data: { isSimulated: false, paidAt: new Date(Date.now() - DAY) } });
+
+    expect(await authorizeAccount(owner, org.id, 999)).toBe("other_account");
+    expect(await db.mercadoPagoAccount.findUniqueOrThrow({ where: { organizationId: org.id } })).toMatchObject({ mercadoPagoUserId: "789" });
+    expect((await db.mercadoPagoAccount.findUniqueOrThrow({ where: { organizationId: org.id } })).revokedAt).not.toBeNull();
+  });
+
+  it("sem pendências, troca de conta e registra na auditoria", async () => {
+    const { owner, org } = await setup();
+    expect(await authorizeAccount(owner, org.id, 999)).toBe("connected");
+    const account = await db.mercadoPagoAccount.findUniqueOrThrow({ where: { organizationId: org.id } });
+    expect(account).toMatchObject({ mercadoPagoUserId: "999", revokedAt: null });
+    expect((await db.organization.findUniqueOrThrow({ where: { id: org.id } })).paymentAccountExternalId).toBe("999");
+    const log = await db.auditLog.findFirstOrThrow({ where: { action: "mercadopago.account_changed" } });
+    expect(log.metadata).toMatchObject({ from: "789", to: "999" });
   });
 });
