@@ -13,7 +13,7 @@ import { getPaymentAdapter } from "@/server/payments";
 import { checkoutMaxInstallments, sellerCheckoutReadiness } from "@/server/payments/mercadopago";
 import { mercadoPagoDisconnectBlockers, sandboxTokens } from "@/server/payments/mercadopago-oauth";
 import { MercadoPagoDisconnectPanel } from "@/features/organizer/mercadopago-disconnect";
-import { MP_DISCONNECT_BLOCKER_TEXT } from "@/lib/mercadopago-disconnect";
+import { MP_DISCONNECT_BLOCKER_TEXT, MP_OTHER_ACCOUNT_REFUSED } from "@/lib/mercadopago-disconnect";
 import { requireOrganizer } from "@/server/auth/organizer-context";
 import { OrganizationDeletionPanel } from "@/features/organizer/organization-deletion";
 import { latestOrganizationDeletionRequest, organizationDeletionBlockers } from "@/server/services/organization-deletion";
@@ -89,6 +89,7 @@ async function Content({ searchParams }: { searchParams: Promise<{ mp?: string }
           </Alert>
         )}
         {mp === "denied" && <Alert variant="warning">Autorização cancelada. Você pode tentar novamente.</Alert>}
+        {mp === "other_account" && <Alert variant="warning">{MP_OTHER_ACCOUNT_REFUSED}</Alert>}
         {mp === "error" && <Alert variant="danger">Não foi possível concluir a conexão. Confira a configuração ou inicie uma nova autorização.</Alert>}
         {!mpConnected && org.mercadoPagoAccount?.revokedAt && (
           <Alert variant="warning" data-testid="mp-disconnected">
