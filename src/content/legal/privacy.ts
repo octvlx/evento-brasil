@@ -9,7 +9,7 @@ export const PRIVACY_POLICY: LegalDocument = {
   title: "Política de privacidade",
   version: "1.1",
   path: "/privacidade",
-  updatedAt: "2026-11-26",
+  updatedAt: "2026-12-02",
   sections: [
     {
       title: "1. Quem trata seus dados",
@@ -62,7 +62,7 @@ export const PRIVACY_POLICY: LegalDocument = {
             "Organizador do evento: nome e e-mail do titular, tipo e status do ingresso, registros de entrada e, na meia-entrada, a indicação do benefício. O organizador só pode usar esses dados para realizar o evento e cumprir a lei.",
             "Mercado Pago: dados do pedido necessários ao pagamento e ao reembolso. O Mercado Pago trata os dados de pagamento sob a política de privacidade dele.",
             "Google: quando você escolhe entrar com Google, e Apple ou Google, quando você adiciona o ingresso à carteira digital.",
-            "Meta (Facebook e Instagram) e Google (Analytics e Ads), só se você aceitar os cookies de medição num evento cujo organizador os configurou: recebem os cookies e identificadores do navegador deles, a página visitada, o evento, o valor e o código do pedido. Não enviamos seu nome, e-mail, telefone ou CPF. Meta e Google tratam esses dados sob as políticas de privacidade deles, e o organizador vê os resultados nas contas de anúncio dele.",
+            "Meta (Facebook e Instagram) e Google (Analytics e Ads), só se você aceitar os cookies de medição num evento cujo organizador os configurou: recebem os cookies e identificadores do navegador deles, o endereço da página visitada (sem os dados do pagamento: o site tira da barra de endereços tudo o que não é código de campanha antes de carregar essas ferramentas), o evento, o valor e o código do pedido. Não enviamos seu nome, e-mail, telefone ou CPF, e desligamos a coleta automática do Meta (cliques e textos da página). Meta e Google tratam esses dados sob as políticas de privacidade deles, e o organizador vê os resultados nas contas de anúncio dele.",
             "ViaCEP: somente o CEP digitado, para sugerir o endereço.",
             "Fornecedores de infraestrutura: hospedagem do site, banco de dados, armazenamento de arquivos e envio de e-mails, que tratam os dados por nossa conta e sob nossas instruções.",
             "Autoridades: quando a lei ou uma ordem judicial exigir.",
