@@ -664,6 +664,7 @@ model TicketType {
   coupons      CouponTicketType[]
   seats        Seat[]
 
+  @@unique([id, eventId]) // alvo da chave composta de Seat (assento sempre no evento do tipo)
   @@index([eventId, sortOrder])
 }
 
@@ -1874,7 +1875,9 @@ model Seat {
   createdAt    DateTime @default(now()) @db.Timestamptz(3)
   updatedAt    DateTime @updatedAt @db.Timestamptz(3)
 
-  ticketType TicketType @relation(fields: [ticketTypeId], references: [id], onDelete: Cascade)
+  // Chave composta: o banco garante que Seat.eventId é o evento do tipo de ingresso
+  // (e, pela FK de TicketType, que o evento existe).
+  ticketType TicketType @relation(fields: [ticketTypeId, eventId], references: [id, eventId], onDelete: Cascade)
   orderItem  OrderItem? @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
 
   @@unique([ticketTypeId, row, number])

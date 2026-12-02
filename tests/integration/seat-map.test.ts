@@ -145,4 +145,16 @@ describe("edição da grade depois de vendas", () => {
     const item = await db.orderItem.findFirstOrThrow({ where: { orderId: o.id } });
     await expect(db.seat.update({ where: { id: seat("A2") }, data: { orderItemId: item.id } })).rejects.toThrow(/Seat_occupancy_complete/);
   });
+
+  it("o banco recusa assento fora do evento do tipo de ingresso e apaga os assentos com o tipo (B7)", async () => {
+    const { event, plateia, seat } = await seatedEvent();
+    const other = await makeEvent(await makeOrg(await makeUser()), { tickets: [{ name: "Outro", priceCents: 1000, quantityTotal: 5 }] });
+    await expect(db.seat.create({ data: { eventId: other.id, ticketTypeId: plateia.id, row: "C", number: 1, label: "C1" } })).rejects.toThrow(/Seat_ticketTypeId_eventId_fkey|Foreign key/i);
+    await expect(db.seat.create({ data: { eventId: "evento-inexistente", ticketTypeId: plateia.id, row: "C", number: 1, label: "C1" } })).rejects.toThrow(/Seat_ticketTypeId_eventId_fkey|Foreign key/i);
+    await expect(db.seat.update({ where: { id: seat("A1") }, data: { eventId: other.id } })).rejects.toThrow(/Seat_ticketTypeId_eventId_fkey|Foreign key/i);
+    expect((await db.seat.findUniqueOrThrow({ where: { id: seat("A1") } })).eventId).toBe(event.id);
+
+    await db.ticketType.delete({ where: { id: plateia.id } });
+    expect(await db.seat.count({ where: { ticketTypeId: plateia.id } })).toBe(0);
+  });
 });
