@@ -29,6 +29,14 @@ describe("captação de produtores", () => {
     expect(mocks.rate).toHaveBeenCalledWith("producer-lead:1.2.3.4", 5, 3_600_000, db);
   });
 
+  it("leva a campanha de origem no e-mail, ou avisa que não há", async () => {
+    await submitProducerLead(db, valid, null, undefined, { utmSource: "google", utmMedium: "cpc", utmCampaign: "organizadores-2026-12" });
+    expect(mocks.enqueued[0].message?.text).toContain("Origem: google / cpc / organizadores-2026-12");
+    mocks.enqueued = [];
+    await submitProducerLead(db, valid, null);
+    expect(mocks.enqueued[0].message?.text).toContain("Origem: Sem campanha identificada");
+  });
+
   it("sem consentimento não envia", async () => {
     await expect(submitProducerLead(db, { ...valid, consent: false as never }, null)).rejects.toThrow(/autorização de contato/);
     expect(mocks.enqueued).toHaveLength(0);

@@ -7,6 +7,7 @@
 import "server-only";
 import { z } from "zod";
 import { BRAND } from "@/lib/brand";
+import { describeOrganizerOrigin } from "@/lib/organizer-origin";
 import type { Db } from "../db";
 import { escapeHtml } from "../email";
 import { enqueueEmail } from "../email/outbox";
@@ -68,7 +69,7 @@ export type ProducerLeadInput = z.input<typeof producerLeadSchema>;
  * Registra o interesse e avisa a equipe por e-mail. Devolve só se deu certo: o contato
  * não fica guardado em tabela (sem lista para vazar), e cada envio tem chave própria.
  */
-export async function submitProducerLead(db: Db, raw: ProducerLeadInput, ip: string | null, now = new Date()) {
+export async function submitProducerLead(db: Db, raw: ProducerLeadInput, ip: string | null, now = new Date(), origin?: unknown) {
   const parsed = producerLeadSchema.safeParse(raw);
   if (!parsed.success) {
     // Isca preenchida: finge sucesso (não ensina o robô) e não envia nada.
@@ -90,6 +91,7 @@ export async function submitProducerLead(db: Db, raw: ProducerLeadInput, ip: str
     ["Tipo de evento", EVENT_KINDS[lead.eventKind]],
     ["Volume", TICKET_VOLUMES[lead.volume]],
     ["Mensagem", lead.message ?? "—"],
+    ["Origem", describeOrganizerOrigin(origin) ?? "Sem campanha identificada"],
     ["Consentimento", `Autorizou contato em ${now.toISOString()}`],
   ];
   const body =

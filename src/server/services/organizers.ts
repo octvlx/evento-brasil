@@ -1,4 +1,5 @@
 import "server-only";
+import type { OrganizerOrigin } from "@/features/producer-leads/origin";
 import { cancelQueuedEmails, enqueueEmail } from "../email/outbox";
 import { transactionalEmail } from "../email/templates";
 import { enqueueOrganizationReviewEmailsTx } from "../email/events";
@@ -59,7 +60,8 @@ async function assertPendingCapacity(tx: Tx, userIds: string[]) {
  * Cria uma NOVA organização e envia para análise. O usuário vira OWNER.
  * Serve tanto para o primeiro cadastro quanto para organizações adicionais.
  */
-export async function submitOrganizerApplication(db: Db, actor: Actor, raw: OrganizerApplicationInput) {
+/** `origin`: campanha (utm_*) de onde o organizador veio, guardada só na auditoria do cadastro. */
+export async function submitOrganizerApplication(db: Db, actor: Actor, raw: OrganizerApplicationInput, origin?: OrganizerOrigin) {
   assertActive(actor);
   const input = organizerApplicationSchema.parse(raw);
   return db.$transaction(async (tx) => {
@@ -86,7 +88,7 @@ export async function submitOrganizerApplication(db: Db, actor: Actor, raw: Orga
         verifications: { create: verificationData(input, actor.id) },
       },
     });
-    await audit(tx, { actorUserId: actor.id, organizationId: org.id, action: "organization.submitted", entityType: "Organization", entityId: org.id });
+    await audit(tx, { actorUserId: actor.id, organizationId: org.id, action: "organization.submitted", entityType: "Organization", entityId: org.id, ...(origin ? { metadata: { origin } } : {}) });
     return org;
   });
 }

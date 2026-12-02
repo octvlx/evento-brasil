@@ -7,6 +7,9 @@ test("novo organizador (CNPJ) se cadastra em passos → admin aprova pela fila",
   const email = `e2e+${stamp}@test.local`;
 
   const owner = await (await browser.newContext()).newPage();
+  // Chega por um anúncio: a campanha fica guardada para o cadastro.
+  await owner.goto("/publique-seu-evento?utm_source=google&utm_medium=cpc&utm_campaign=organizadores-e2e");
+  await expect.poll(async () => (await owner.context().cookies()).some((c) => c.name === "eb_org_origin")).toBe(true);
   await signUpForOrganizer(owner, email);
 
   // Perfil: empresa é o padrão; o resto do fluxo se adapta.
@@ -83,6 +86,8 @@ test("novo organizador (CNPJ) se cadastra em passos → admin aprova pela fila",
   await expect(row).toContainText("CNPJ final 0181");
   await row.getByRole("button", { name: "Aprovar" }).click();
   await expect(admin.locator("li").filter({ hasText: orgName })).toContainText("Aprovada");
+  await admin.locator("li").filter({ hasText: orgName }).getByRole("link", { name: orgName }).click();
+  await expect(admin.getByTestId("org-origin")).toHaveText("Origem do cadastro: google / cpc / organizadores-e2e");
 
   await owner.reload();
   await expect(owner.getByText("Cadastro: Aprovada")).toBeVisible();
