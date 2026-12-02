@@ -1,4 +1,5 @@
 import { ORGANIZER_REVIEW_AREA } from "@/lib/labels";
+import { describeOrganizerOrigin } from "@/lib/organizer-origin";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -49,6 +50,8 @@ async function Content({ params, searchParams }: { params: Promise<{ id: string 
   const deletionRequest = org.deletionRequests[0] ?? null;
   const pendingRequestId = deletionRequest?.status === "PENDING" ? deletionRequest.id : null;
   const history = await entityHistory(db, admin, "Organization", org.id, parsePage(sp.historico));
+  const submitted = await db.auditLog.findFirst({ where: { entityType: "Organization", entityId: org.id, action: "organization.submitted" }, orderBy: { createdAt: "asc" }, select: { metadata: true } });
+  const origin = describeOrganizerOrigin((submitted?.metadata as { origin?: unknown } | null)?.origin);
   const st = ORG_STATUS[org.status];
   const canSeeUsers = adminHas(admin.adminRoles, "users:manage");
   return (
@@ -78,6 +81,9 @@ async function Content({ params, searchParams }: { params: Promise<{ id: string 
             <p className="text-muted-foreground">
               {org.city ? `${org.city.name} – ${org.city.state}` : "Cidade não informada"} · contato {org.contactEmail}
               {org.contactPhone ? ` · ${org.contactPhone}` : ""} · recebimento: {PAYMENT_ACCOUNT_STATUS[org.paymentAccountStatus]}
+            </p>
+            <p className="text-xs text-muted-foreground" data-testid="org-origin">
+              Origem do cadastro: {origin ?? "sem campanha identificada"}
             </p>
             {org.status === "APPROVED" && (
               <p>

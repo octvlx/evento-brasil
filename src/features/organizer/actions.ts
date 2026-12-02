@@ -1,5 +1,6 @@
 "use server";
 
+import { readOrganizerOrigin } from "@/features/producer-leads/origin";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
@@ -74,7 +75,7 @@ export async function createOrganizationAction(input: OrganizerApplicationInput)
   const user = await requireUser("/organizador/organizacoes/nova");
   return toActionResult(async () => {
     await rateLimit(`org-create:${user.id}`, 5, 60 * 60_000);
-    const org = await submitOrganizerApplication(db, user, input);
+    const org = await submitOrganizerApplication(db, user, input, await readOrganizerOrigin());
     await recordOrganizerTerms(user.id, org.id);
     await setActiveOrg(org.id);
     return { id: org.id };

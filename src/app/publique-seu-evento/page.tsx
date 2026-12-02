@@ -21,6 +21,7 @@ import { Skeleton } from "@/components/ui/primitives";
 import { commissionHeadline, computeFees } from "@/features/fees/policy";
 import { PayoutSimulator } from "@/features/fees/payout-simulator";
 import { ProducerLeadForm } from "@/features/producer-leads/lead-form";
+import { OrganizerOriginCapture } from "@/features/producer-leads/origin-capture";
 import { BRAND } from "@/lib/brand";
 import { START_PUBLISHING_HREF } from "@/lib/help-links";
 import { formatBRL } from "@/lib/money";
@@ -225,6 +226,7 @@ export default function PublishEventPage() {
         </h2>
         <p className="mb-6 mt-2 text-muted-foreground">Conte um pouco sobre seus eventos e nossa equipe entra em contato para ajudar a migrar ou começar.</p>
         <ProducerLeadForm />
+        <OrganizerOriginCapture />
       </section>
 
       {/* Chamada final */}
