@@ -9,6 +9,7 @@ import { audit } from "../audit";
 import { assertEventPermission, assertOrgPermission, type Actor } from "../auth/permissions";
 import { randomToken } from "../crypto";
 import { AppError, invalidState, notFound } from "../errors";
+import { assertOwnEventImages } from "../storage";
 import { resolveVenueCity } from "./cities";
 import { uniqueEventSlug } from "./events";
 import { getWizardProgress, recordWizardProgress, type WizardProgress } from "./event-wizard-progress";
@@ -249,6 +250,7 @@ export async function saveEventWizardStep(db: Db, actor: Actor, eventId: string,
       }
       case 4: {
         const input = parseOrThrow(step4Schema, raw);
+        assertOwnEventImages(input);
         data = {
           description: input.description,
           coverImageUrl: input.coverImageUrl || null,

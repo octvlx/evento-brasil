@@ -90,6 +90,10 @@ describe("Y — assistente de criação de evento", () => {
     // Ainda incompleto: publicação recusada.
     await expect(submitEventForPublication(db, owner, event.id)).rejects.toThrow("Conclua todas as etapas");
 
+    // Capa hospedada fora do site (B5): recusada, o visitante a buscaria no servidor de terceiros.
+    await expect(
+      saveEventWizardStep(db, owner, event.id, 4, { description: "Descrição completa do evento guiado.", ageRestriction: "16", coverImageUrl: "https://rastreio.example/capa.jpg" }, { complete: true }),
+    ).rejects.toThrow("Envie a imagem de capa pelo botão de upload.");
     await saveEventWizardStep(db, owner, event.id, 4, { description: "Descrição completa do evento guiado.", ageRestriction: "16", coverImageUrl: "" }, { complete: true });
     await saveEventWizardStep(db, owner, event.id, 5, { refundPolicy: "Reembolso conforme os prazos.", refundWindowDays: "10", refundMinHoursBeforeEvent: "24" }, { complete: true });
     expect((await getWizardProgress(db, event.id)).completed).toEqual([1, 2, 3, 4, 5]);
