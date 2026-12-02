@@ -8,29 +8,62 @@ const isDev = process.env.NODE_ENV === "development";
 // Next 16. 'unsafe-inline' cobre os scripts inline do próprio Next; 'unsafe-eval' só no
 // dev (React Refresh). Terceiros: só a medição de anúncios do organizador (Meta Pixel,
 // Google Analytics/Ads), carregada pelo navegador apenas com o aceite do comprador
-// (src/features/tracking/ad-tracking.tsx).
+// (src/features/tracking/ad-tracking.tsx) e nunca liberada nas áreas com login
+// (RESTRICTED_CSP_SOURCES).
 const AD_SCRIPTS = "https://connect.facebook.net https://www.googletagmanager.com";
 const AD_CONNECT =
   "https://www.facebook.com https://connect.facebook.net https://www.googletagmanager.com https://*.google-analytics.com https://*.analytics.google.com https://www.google.com https://googleads.g.doubleclick.net https://*.g.doubleclick.net";
 const AD_FRAMES = "https://www.googletagmanager.com https://td.doubleclick.net";
-export const contentSecurityPolicy = [
-  "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""} ${AD_SCRIPTS}`,
-  "style-src 'self' 'unsafe-inline'",
-  // Imagens de evento podem vir do armazenamento de objetos (https); QR do PIX é data:.
-  "img-src 'self' data: blob: https:",
-  "font-src 'self'",
-  `connect-src 'self' ${AD_CONNECT}`,
-  // Google Ads usa um iframe de medição; nenhum outro iframe é permitido.
-  `frame-src ${AD_FRAMES}`,
-  "media-src 'self' blob:",
-  "object-src 'none'",
-  "base-uri 'self'",
-  // "Conectar Mercado Pago" é um formulário que redireciona para a autorização OAuth.
-  "form-action 'self' https://auth.mercadopago.com.br https://auth.mercadopago.com",
-  "frame-ancestors 'none'",
-  ...(isDev ? [] : ["upgrade-insecure-requests"]),
-].join("; ");
+/** CSP do site; `ads` libera as origens da medição de anúncios do organizador. */
+function buildContentSecurityPolicy(ads: boolean) {
+  return [
+    "default-src 'self'",
+    `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}${ads ? ` ${AD_SCRIPTS}` : ""}`,
+    "style-src 'self' 'unsafe-inline'",
+    // Imagens de evento podem vir do armazenamento de objetos (https); QR do PIX é data:.
+    "img-src 'self' data: blob: https:",
+    "font-src 'self'",
+    `connect-src 'self'${ads ? ` ${AD_CONNECT}` : ""}`,
+    // Google Ads usa um iframe de medição; nenhum outro iframe é permitido.
+    `frame-src ${ads ? AD_FRAMES : "'none'"}`,
+    "media-src 'self' blob:",
+    "object-src 'none'",
+    "base-uri 'self'",
+    // "Conectar Mercado Pago" é um formulário que redireciona para a autorização OAuth.
+    "form-action 'self' https://auth.mercadopago.com.br https://auth.mercadopago.com",
+    "frame-ancestors 'none'",
+    ...(isDev ? [] : ["upgrade-insecure-requests"]),
+  ].join("; ");
+}
+
+/** CSP das páginas públicas: as do evento, do pagamento e do pedido podem medir anúncios. */
+export const contentSecurityPolicy = buildContentSecurityPolicy(true);
+/** CSP das áreas com login, ingressos (QR) e senha: sem nenhum script de terceiros. */
+export const restrictedContentSecurityPolicy = buildContentSecurityPolicy(false);
+
+/**
+ * Áreas que nunca carregam medição de anúncios. A CSP vale para o documento: ao entrar
+ * nelas com a página carregada do zero (o caso comum: link, favorito, redirecionamento de
+ * login) não há como carregar script de terceiros. Por isso a regra é o contrário (CSP
+ * restrita aqui, e não liberada só nas páginas medidas): numa navegação sem recarregar a
+ * CSP não muda, e liberar só no evento bloquearia o pixel de quem chega pela home.
+ */
+export const RESTRICTED_CSP_SOURCES = [
+  "/admin/:path*",
+  "/organizador/:path*",
+  "/check-in/:path*",
+  "/minha-conta/:path*",
+  "/meus-ingressos/:path*",
+  "/meus-pedidos/:path*",
+  "/ingressos/:path*",
+  "/transferencia/:path*",
+  "/convite/:path*",
+  "/auth/:path*",
+  "/entrar/:path*",
+  "/registrar/:path*",
+  "/esqueci-minha-senha/:path*",
+  "/redefinir-senha/:path*",
+] as const;
 
 export const securityHeaders = [
   { key: "Content-Security-Policy", value: contentSecurityPolicy },
@@ -59,7 +92,12 @@ const nextConfig: NextConfig = {
   distDir: process.env.E2E_ISOLATED === "1" ? ".next/e2e" : ".next",
   typescript: process.env.E2E_ISOLATED === "1" ? { tsconfigPath: ".next/tsconfig.e2e.json" } : undefined,
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    // A última regra que casa define o cabeçalho (guia de headers do Next): a CSP restrita
+    // substitui a geral nas áreas listadas; os demais cabeçalhos ficam os mesmos.
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      ...RESTRICTED_CSP_SOURCES.map((source) => ({ source, headers: [{ key: "Content-Security-Policy", value: restrictedContentSecurityPolicy }] })),
+    ];
   },
   // .data/ guarda dados locais de desenvolvimento (e-mails do provedor "console",
   // uploads locais): nunca vai para o pacote do servidor. Sem isto o rastreamento lia a

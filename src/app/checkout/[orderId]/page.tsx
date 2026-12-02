@@ -56,7 +56,7 @@ async function Checkout({ params }: { params: Promise<{ orderId: string }> }) {
   const initialNow = Date.now();
   return (
     <div className="mt-6 grid gap-8 lg:grid-cols-[1fr_360px]">
-      {order.status === "PENDING_PAYMENT" && <AdTracking ids={{ metaPixelId: order.event.metaPixelId, ga4MeasurementId: order.event.ga4MeasurementId, googleAdsTag: order.event.googleAdsTag }} stage={{ kind: "checkout", eventId: order.eventId, valueCents: order.totalCents }} />}
+      {order.status === "PENDING_PAYMENT" && <AdTracking ids={{ metaPixelId: order.event.metaPixelId, ga4MeasurementId: order.event.ga4MeasurementId, googleAdsTag: order.event.googleAdsTag }} stage={{ kind: "checkout", eventId: order.eventId, valueCents: order.totalCents }} organizationId={order.organizationId} />}
       <div className="space-y-4">
         {draft && <Link className="inline-block text-sm font-semibold text-secondary underline" href={`/checkout/revisao/${draft.id}`}>Voltar à revisão da compra</Link>}
         {order.isSimulated && (

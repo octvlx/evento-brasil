@@ -33,16 +33,46 @@ declare global {
   }
 }
 
-export function readConsent(cookie = typeof document === "undefined" ? "" : document.cookie): ConsentChoice | null {
-  const v = cookie.split("; ").find((c) => c.startsWith(`${CONSENT_COOKIE}=`))?.split("=")[1];
-  return v === "aceito" || v === "recusado" ? v : null;
+// A escolha é POR ORGANIZADOR (LGPD art. 8º, §4º: autorização genérica é nula): o aviso
+// fala do organizador "deste evento", e aceitar num evento não libera os pixels de outro.
+// Cookie: "<organizationId>:a.<organizationId>:r…" (a = aceito, r = recusado). O formato
+// antigo, global ("aceito"/"recusado"), é ignorado: o aviso aparece de novo.
+const CHOICE_CODE: Record<ConsentChoice, string> = { aceito: "a", recusado: "r" };
+const ORG_ID = /^[A-Za-z0-9_-]{1,40}$/;
+/** Organizadores lembrados no cookie (os mais recentes); mantém o cookie pequeno. */
+export const MAX_CONSENT_ENTRIES = 30;
+
+/** Escolhas guardadas no cookie, na ordem em que foram feitas (a mais recente por último). */
+export function parseConsent(cookie: string): Map<string, ConsentChoice> {
+  const raw = cookie.split("; ").find((c) => c.startsWith(`${CONSENT_COOKIE}=`))?.slice(CONSENT_COOKIE.length + 1) ?? "";
+  const choices = new Map<string, ConsentChoice>();
+  for (const entry of raw.split(".")) {
+    const [id, code] = entry.split(":");
+    if (!id || !ORG_ID.test(id) || (code !== "a" && code !== "r")) continue;
+    choices.delete(id);
+    choices.set(id, code === "a" ? "aceito" : "recusado");
+  }
+  return choices;
+}
+
+/** Escolha do comprador para a medição de um organizador (null = ainda não escolheu). */
+export function readConsent(organizationId: string, cookie = typeof document === "undefined" ? "" : document.cookie): ConsentChoice | null {
+  return parseConsent(cookie).get(organizationId) ?? null;
+}
+
+/** Novo valor do cookie com a escolha deste organizador (sem mexer nas dos outros). */
+export function consentCookieValue(cookie: string, organizationId: string, choice: ConsentChoice): string {
+  const choices = parseConsent(cookie);
+  choices.delete(organizationId);
+  if (ORG_ID.test(organizationId)) choices.set(organizationId, choice);
+  return [...choices].slice(-MAX_CONSENT_ENTRIES).map(([id, c]) => `${id}:${CHOICE_CODE[c]}`).join(".");
 }
 
 const CONSENT_EVENT = "eb-consent";
 
-function writeConsent(choice: ConsentChoice) {
+function writeConsent(organizationId: string, choice: ConsentChoice) {
   const secure = location.protocol === "https:" ? "; Secure" : "";
-  document.cookie = `${CONSENT_COOKIE}=${choice}; Path=/; Max-Age=${CONSENT_MAX_AGE}; SameSite=Lax${secure}`;
+  document.cookie = `${CONSENT_COOKIE}=${consentCookieValue(document.cookie, organizationId, choice)}; Path=/; Max-Age=${CONSENT_MAX_AGE}; SameSite=Lax${secure}`;
   window.dispatchEvent(new Event(CONSENT_EVENT));
 }
 
@@ -51,7 +81,8 @@ const subscribe = (cb: () => void) => {
   return () => window.removeEventListener(CONSENT_EVENT, cb);
 };
 // No servidor (e na hidratação) a escolha é desconhecida: nem aviso nem medição.
-const useConsent = () => useSyncExternalStore<ConsentChoice | null | "desconhecido">(subscribe, () => readConsent(), () => "desconhecido");
+const useConsent = (organizationId: string) =>
+  useSyncExternalStore<ConsentChoice | null | "desconhecido">(subscribe, () => readConsent(organizationId), () => "desconhecido");
 
 /** Parâmetros de campanha do organizador: os únicos que os medidores podem ver na URL. */
 const CAMPAIGN_PARAM = /^utm_(source|medium|campaign|term|content)$/;
@@ -168,8 +199,8 @@ function safeStorage() {
 }
 
 /** Aviso de consentimento + medição da etapa. Só é renderizado em evento com algum ID configurado. */
-export function AdTracking({ ids, stage }: { ids: AdTrackingIds; stage: AdStage }) {
-  const consent = useConsent();
+export function AdTracking({ ids, stage, organizationId }: { ids: AdTrackingIds; stage: AdStage; organizationId: string }) {
+  const consent = useConsent(organizationId);
   useEffect(() => {
     if (consent !== "aceito" || !hasAdTracking(ids)) return;
     scrubLocationForTrackers();
@@ -179,13 +210,13 @@ export function AdTracking({ ids, stage }: { ids: AdTrackingIds; stage: AdStage 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [consent, ids.metaPixelId, ids.ga4MeasurementId, ids.googleAdsTag, stage.kind, stage.eventId]);
   if (consent !== null || !hasAdTracking(ids)) return null;
-  const choose = (c: ConsentChoice) => writeConsent(c);
+  const choose = (c: ConsentChoice) => writeConsent(organizationId, c);
   return (
     <div role="region" aria-label="Aviso de cookies" className="fixed inset-x-0 bottom-0 z-50 p-3 sm:p-4" data-testid="consent-banner">
       <div className="mx-auto flex max-w-3xl flex-col gap-3 rounded-2xl border border-border bg-card p-4 shadow-lg sm:flex-row sm:items-center">
         <p className="text-sm">
           O organizador deste evento usa ferramentas de medição de anúncios (Meta e Google), que gravam cookies no seu navegador. Elas não recebem seu nome,
-          e-mail ou CPF.{" "}
+          e-mail ou CPF. A escolha vale só para os eventos deste organizador.{" "}
           <Link href="/privacidade" className="font-semibold text-secondary underline">
             Saiba mais
           </Link>

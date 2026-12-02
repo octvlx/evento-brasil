@@ -66,3 +66,16 @@ describe("e-mail no Preview", () => {
     info.mockRestore();
   });
 });
+
+describe("QR fixo na portaria", () => {
+  it("QR_STATIC_ACCEPTED=true é recusado em produção e no Preview", async () => {
+    stub({ VERCEL_ENV: "preview", VERCEL_BRANCH_URL: "x.vercel.app", QR_STATIC_ACCEPTED: "true" });
+    await expect(load().then((m) => m.env())).rejects.toThrow(/QR_STATIC_ACCEPTED/);
+    vi.resetModules();
+    stub({ VERCEL_ENV: undefined, APP_URL: "https://ticket24.com.br", MERCADO_PAGO_OAUTH_TEST_TOKEN: "", EMAIL_PROVIDER: "resend", RESEND_API_KEY: "re_test", EMAIL_FROM: "TICKET24 <nao-responda@ticket24.com.br>", QR_STATIC_ACCEPTED: "true" });
+    await expect(load().then((m) => m.env())).rejects.toThrow(/QR_STATIC_ACCEPTED/);
+    vi.resetModules();
+    stub({ VERCEL_ENV: "preview", VERCEL_BRANCH_URL: "x.vercel.app", QR_STATIC_ACCEPTED: "false" });
+    expect((await load()).env().QR_STATIC_ACCEPTED).toBe(false);
+  });
+});

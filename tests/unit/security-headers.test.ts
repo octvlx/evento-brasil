@@ -1,11 +1,27 @@
 import { describe, expect, it } from "vitest";
-import nextConfig, { contentSecurityPolicy, securityHeaders } from "../../next.config";
+import nextConfig, { contentSecurityPolicy, RESTRICTED_CSP_SOURCES, restrictedContentSecurityPolicy, securityHeaders } from "../../next.config";
 
 const header = (key: string) => securityHeaders.find((h) => h.key === key)?.value;
 
 describe("cabeçalhos de segurança", () => {
-  it("valem para todas as rotas", async () => {
-    expect(await nextConfig.headers!()).toEqual([{ source: "/:path*", headers: securityHeaders }]);
+  it("valem para todas as rotas; as áreas com login trocam só a CSP pela restrita (a última regra vence)", async () => {
+    const rules = await nextConfig.headers!();
+    expect(rules[0]).toEqual({ source: "/:path*", headers: securityHeaders });
+    expect(rules.slice(1)).toEqual(RESTRICTED_CSP_SOURCES.map((source) => ({ source, headers: [{ key: "Content-Security-Policy", value: restrictedContentSecurityPolicy }] })));
+    for (const area of ["/admin", "/organizador", "/check-in", "/minha-conta", "/ingressos", "/entrar"])
+      expect(RESTRICTED_CSP_SOURCES).toContain(`${area}/:path*`);
+    // As páginas medidas (evento, pagamento e pedido) não entram na lista.
+    expect(RESTRICTED_CSP_SOURCES.some((s) => /^\/(eventos|checkout|pedido)\//.test(s))).toBe(false);
+  });
+
+  it("CSP restrita: nenhum script, conexão ou iframe de terceiros", () => {
+    const directives = Object.fromEntries(restrictedContentSecurityPolicy.split("; ").map((d) => [d.split(" ")[0], d]));
+    expect(directives["script-src"]).toBe("script-src 'self' 'unsafe-inline'");
+    expect(directives["connect-src"]).toBe("connect-src 'self'");
+    expect(directives["frame-src"]).toBe("frame-src 'none'");
+    expect(restrictedContentSecurityPolicy).not.toMatch(/facebook|google|doubleclick/);
+    expect(directives["frame-ancestors"]).toBe("frame-ancestors 'none'");
+    expect(directives["form-action"]).toContain("https://auth.mercadopago.com.br");
   });
 
   it("CSP: scripts só da própria origem e da medição de anúncios (Meta e Google), iframes só do Google Ads e o OAuth do Mercado Pago em form-action", () => {
