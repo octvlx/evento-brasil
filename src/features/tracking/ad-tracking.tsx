@@ -5,6 +5,14 @@
 // (LGPD): sem escolha, aparece o aviso; recusado, nada é carregado. Os scripts vêm só
 // de connect.facebook.net e www.googletagmanager.com (CSP em next.config.ts). Nenhum
 // dado pessoal é enviado: só o id do evento, o valor e o código do pedido.
+//
+// Os scripts rodam na nossa origem e leem a página. Por isso, antes de carregá-los:
+// - a URL fica só com o caminho e os utm_* (`trackerSafeUrl`): a volta do Checkout Pro
+//   traz payment_id, external_reference (= nosso Payment.id) e outros dados do pagamento,
+//   que o Meta (parâmetro `dl`) e o Google (`page_location`) enviariam junto;
+// - o Meta não faz configuração automática (`autoConfig` desligado: sem eventos automáticos
+//   de cliques e textos de botões nem leitura de metadados da página) e não registra sozinho
+//   as navegações seguintes do site (`disablePushState`).
 import { useEffect, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -45,6 +53,28 @@ const subscribe = (cb: () => void) => {
 // No servidor (e na hidratação) a escolha é desconhecida: nem aviso nem medição.
 const useConsent = () => useSyncExternalStore<ConsentChoice | null | "desconhecido">(subscribe, () => readConsent(), () => "desconhecido");
 
+/** Parâmetros de campanha do organizador: os únicos que os medidores podem ver na URL. */
+const CAMPAIGN_PARAM = /^utm_(source|medium|campaign|term|content)$/;
+
+/** URL que os medidores podem ver: origem, caminho e utm_*; sem outros parâmetros nem fragmento. */
+export function trackerSafeUrl(href: string): string {
+  const url = new URL(href);
+  const keep = new URLSearchParams();
+  for (const [key, value] of url.searchParams) if (CAMPAIGN_PARAM.test(key)) keep.append(key, value);
+  const query = keep.toString();
+  return `${url.origin}${url.pathname}${query ? `?${query}` : ""}`;
+}
+
+/**
+ * Troca a URL da página pela versão segura antes de carregar os medidores (o histórico
+ * nativo é integrado ao roteador do Next). Nenhuma das páginas medidas lê a query no
+ * navegador; a da volta do pagamento só a usa na renderização do servidor.
+ */
+export function scrubLocationForTrackers(loc: Pick<Location, "href"> = location, hist: Pick<History, "replaceState"> = history) {
+  const safe = trackerSafeUrl(loc.href);
+  if (safe !== loc.href) hist.replaceState(null, "", safe);
+}
+
 function inject(src: string) {
   if (document.querySelector(`script[src="${src}"]`)) return;
   const s = document.createElement("script");
@@ -66,12 +96,16 @@ export function loadTrackers(ids: AdTrackingIds) {
         if (typeof fbq.callMethod === "function") (fbq.callMethod as (...a: unknown[]) => void)(...args);
         else q.push(args);
       }) as Fn;
-      Object.assign(fbq, { push: fbq, loaded: true, version: "2.0", queue: q });
+      // disablePushState: o fbevents.js não dispara PageView sozinho nas navegações seguintes
+      // (o comprador iria para "Minha conta" e a URL iria junto).
+      Object.assign(fbq, { push: fbq, loaded: true, version: "2.0", queue: q, disablePushState: true });
       window.fbq = window._fbq = fbq;
       inject("https://connect.facebook.net/en_US/fbevents.js");
     }
     if (!metaInit.has(ids.metaPixelId)) {
       metaInit.add(ids.metaPixelId);
+      // Antes do init: sem eventos automáticos (cliques, textos de botões, metadados da página).
+      window.fbq("set", "autoConfig", false, ids.metaPixelId);
       window.fbq("init", ids.metaPixelId);
     }
   }
@@ -138,6 +172,7 @@ export function AdTracking({ ids, stage }: { ids: AdTrackingIds; stage: AdStage 
   const consent = useConsent();
   useEffect(() => {
     if (consent !== "aceito" || !hasAdTracking(ids)) return;
+    scrubLocationForTrackers();
     loadTrackers(ids);
     fireStage(ids, stage);
     // O estágio é fixo por página; o id do evento/pedido identifica a medição.
