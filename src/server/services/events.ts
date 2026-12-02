@@ -13,6 +13,7 @@ import { audit } from "../audit";
 import { assertEventPermission, assertOrgPermission, type Actor, assertAdminPermission } from "../auth/permissions";
 import { randomToken } from "../crypto";
 import { AppError, invalidState, notFound } from "../errors";
+import { assertOwnEventImages } from "../storage";
 import { resolveVenueCity } from "./cities";
 import { resolveCommissionRule } from "./commission";
 import { getWizardProgress, isWizardComplete } from "./event-wizard-progress";
@@ -85,6 +86,7 @@ async function resolveLocation(tx: Tx, organizationId: string, input: ReturnType
 }
 
 function eventData(input: ReturnType<typeof eventInputSchema.parse>) {
+  assertOwnEventImages(input);
   const tz = input.timezone;
   return {
     title: input.title,

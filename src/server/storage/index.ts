@@ -51,6 +51,26 @@ class S3Storage implements StorageAdapter {
   }
 }
 
+/**
+ * Imagem do próprio site: caminho relativo ("/uploads/…", "/placeholder/…") ou o
+ * endereço público do bucket. Capa e mapa do evento só aceitam isso: um link para
+ * outro servidor faria o navegador de cada visitante buscar a imagem lá (IP e
+ * navegador entregues a terceiros, fora do consentimento) e permitiria trocar a
+ * imagem depois da moderação.
+ */
+export function isOwnImageUrl(url: string, publicBase: string | undefined = env().OBJECT_STORAGE_PUBLIC_URL): boolean {
+  if (/[\s\\]/.test(url) || url.includes("..")) return false;
+  if (/^\/(?!\/)/.test(url)) return true;
+  const base = publicBase?.replace(/\/$/, "");
+  return !!base && base.startsWith("https://") && url.startsWith(`${base}/`) && url.length > base.length + 1;
+}
+
+/** Capa e mapa do evento: vazio ou imagem do próprio site (ver isOwnImageUrl). */
+export function assertOwnEventImages(input: { coverImageUrl?: string | null; mapImageUrl?: string | null }) {
+  if (input.coverImageUrl && !isOwnImageUrl(input.coverImageUrl)) throw new AppError("VALIDATION", "Envie a imagem de capa pelo botão de upload.");
+  if (input.mapImageUrl && !isOwnImageUrl(input.mapImageUrl)) throw new AppError("VALIDATION", "Envie a imagem do mapa pelo botão de upload.");
+}
+
 export function getStorage(): StorageAdapter {
   return env().STORAGE_PROVIDER === "s3" ? new S3Storage() : new LocalStorage();
 }

@@ -68,15 +68,20 @@ describe("mapa, privado e setor pelo serviço", () => {
     const base = eventInput(category.id, city.id, { venueId, newVenue: undefined });
     const updated = await updateEvent(db, owner, event.id, { ...base, mapImageUrl: "", isUnlisted: false });
     expect(updated).toMatchObject({ mapImageUrl: null, isUnlisted: false });
-    await updateEvent(db, owner, event.id, { ...base, mapImageUrl: "https://cdn.example/mapa.webp", isUnlisted: true });
+    await updateEvent(db, owner, event.id, { ...base, mapImageUrl: "/uploads/events/x/mapa-2.webp", isUnlisted: true });
 
     const copy = await duplicateEvent(db, owner, event.id, "2031-01-10T20:00");
     const copied = await db.event.findUniqueOrThrow({ where: { id: copy.id }, include: { ticketTypes: true } });
-    expect(copied).toMatchObject({ mapImageUrl: "https://cdn.example/mapa.webp", isUnlisted: true });
+    expect(copied).toMatchObject({ mapImageUrl: "/uploads/events/x/mapa-2.webp", isUnlisted: true });
     expect(copied.ticketTypes.map((t) => t.sector)).toEqual(["Camarote"]);
 
     await expect(updateEvent(db, owner, event.id, { ...base, mapImageUrl: "javascript:alert(1)" })).rejects.toThrow();
     await expect(updateEvent(db, owner, event.id, { ...base, mapImageUrl: "//evil.example/x.png" })).rejects.toThrow();
+    // Imagem hospedada fora do site (B5): o visitante a buscaria direto no servidor de terceiros.
+    await expect(updateEvent(db, owner, event.id, { ...base, mapImageUrl: "https://cdn.example/mapa.webp" })).rejects.toThrow(/upload/);
+    await expect(updateEvent(db, owner, event.id, { ...base, coverImageUrl: "https://rastreio.example/capa.jpg" })).rejects.toThrow(/upload/);
+    await expect(createEvent(db, owner, org.id, eventInput(category.id, city.id, { coverImageUrl: "http://rastreio.example/capa.jpg" }))).rejects.toThrow(/upload/);
+    expect((await db.event.findUniqueOrThrow({ where: { id: event.id } })).mapImageUrl).toBe("/uploads/events/x/mapa-2.webp");
   });
 
   it("o banco recusa setor vazio ou longo demais", async () => {
