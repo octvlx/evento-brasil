@@ -19,9 +19,10 @@ export async function claimSeatsTx(tx: Tx, orderItemId: string, ticketTypeId: st
   }
 }
 
-/** Solta os assentos de um pedido que não foi pago (expirado, cancelado, falha). Pré-condição: trava do evento. */
-export async function releaseSeatsTx(tx: Tx, orderId: string) {
-  const { count } = await tx.seat.updateMany({ where: { orderItem: { orderId } }, data: { orderItemId: null, sequence: null } });
+/** Solta os assentos de pedidos que não foram pagos (expirados, cancelados, falha). Pré-condição: trava do evento. */
+export async function releaseSeatsTx(tx: Tx, orderId: string | readonly string[]) {
+  const orderWhere = typeof orderId === "string" ? { orderId } : { orderId: { in: [...orderId] } };
+  const { count } = await tx.seat.updateMany({ where: { orderItem: orderWhere }, data: { orderItemId: null, sequence: null } });
   return count;
 }
 

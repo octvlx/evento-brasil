@@ -64,33 +64,43 @@ function decodeMessage(value: string): EmailMessage {
     ),
   };
 }
-export async function enqueueEmail(
-  client: Db | Tx,
-  input: {
-    dedupeKey: string;
-    template: string;
-    recipient: string;
-    message?: Omit<EmailMessage, "to">;
-    payload?: Record<string, unknown>;
-    expiresAt?: Date;
-  },
-) {
+interface EmailInput {
+  dedupeKey: string;
+  template: string;
+  recipient: string;
+  message?: Omit<EmailMessage, "to">;
+  payload?: Record<string, unknown>;
+  expiresAt?: Date;
+}
+const outboxRow = (input: EmailInput) => ({
+  dedupeKey: input.dedupeKey,
+  template: input.template,
+  recipient: input.recipient.toLowerCase(),
+  messageEncrypted: input.message
+    ? encodeMessage({ ...input.message, to: input.recipient })
+    : undefined,
+  payloadEncrypted: input.payload
+    ? encryptPII(JSON.stringify(input.payload))
+    : undefined,
+  expiresAt: input.expiresAt,
+});
+export async function enqueueEmail(client: Db | Tx, input: EmailInput) {
   return client.emailOutbox.upsert({
     where: { dedupeKey: input.dedupeKey },
-    create: {
-      dedupeKey: input.dedupeKey,
-      template: input.template,
-      recipient: input.recipient.toLowerCase(),
-      messageEncrypted: input.message
-        ? encodeMessage({ ...input.message, to: input.recipient })
-        : undefined,
-      payloadEncrypted: input.payload
-        ? encryptPII(JSON.stringify(input.payload))
-        : undefined,
-      expiresAt: input.expiresAt,
-    },
+    create: outboxRow(input),
     update: {},
   });
+}
+/**
+ * Vários e-mails numa instrução só (INSERT … ON CONFLICT DO NOTHING): o que já está na
+ * fila com a mesma dedupeKey fica como está, igual a `enqueueEmail`. Para caminhos
+ * quentes (confirmação do pagamento, com o evento travado), onde cada `upsert` custava
+ * três consultas.
+ */
+export async function enqueueEmails(client: Db | Tx, inputs: EmailInput[]) {
+  if (!inputs.length) return 0;
+  const { count } = await client.emailOutbox.createMany({ data: inputs.map(outboxRow), skipDuplicates: true });
+  return count;
 }
 /**
  * Cancela e-mails ainda na fila cujo link deixou de valer (convite reenviado ou

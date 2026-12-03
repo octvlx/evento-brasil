@@ -12,7 +12,7 @@
 import "server-only";
 import { SEAT_OF_TICKET } from "@/lib/seat-label";
 import { claimSeatsTx, releaseSeatsTx } from "./seat-holds";
-import type { OrderStatus } from "@/generated/prisma/client";
+import type { EventStatus, HalfPriceRegime, LocationType, OrderStatus, OrganizationStatus, PaymentAccountStatus } from "@/generated/prisma/client";
 import { Prisma } from "@/generated/prisma/client";
 import { createOrderSchema, type CreateOrderInput } from "@/features/schemas";
 import { discountPerUnit, undercutHalfPrice } from "@/features/fees/discount";
@@ -37,6 +37,59 @@ export async function lockEvent(tx: Tx, eventId: string) {
   await tx.$queryRaw`SELECT id FROM "Event" WHERE id = ${eventId} FOR UPDATE`;
 }
 
+/**
+ * `lockEvent` da compra: trava a linha do evento (FOR UPDATE, só ela) e devolve, na mesma
+ * consulta, o que createOrder confere — antes eram cinco consultas com o evento já travado
+ * (trava, evento, organização, local e conta do Mercado Pago). null se o evento não existe.
+ */
+async function lockEventForOrderTx(tx: Tx, eventId: string) {
+  const [row] = await tx.$queryRaw<
+    {
+      id: string;
+      organizationId: string;
+      status: EventStatus;
+      suspendedAt: Date | null;
+      salesStartAt: Date;
+      salesEndAt: Date;
+      startsAt: Date;
+      endsAt: Date;
+      timezone: string;
+      capacity: number;
+      maxTicketsPerAccount: number | null;
+      halfPriceQuotaBps: number | null;
+      halfPriceRegime: HalfPriceRegime;
+      locationType: LocationType;
+      venueCapacity: number | null;
+      organizationStatus: OrganizationStatus;
+      paymentAccountStatus: PaymentAccountStatus;
+      mercadoPagoConnected: boolean;
+    }[]
+  >`
+    SELECT e.id, e."organizationId", e.status::text AS status, e."suspendedAt", e."salesStartAt", e."salesEndAt", e."startsAt", e."endsAt",
+           e.timezone, e.capacity, e."maxTicketsPerAccount", e."halfPriceQuotaBps", e."halfPriceRegime"::text AS "halfPriceRegime",
+           e."locationType"::text AS "locationType", v.capacity AS "venueCapacity",
+           o.status::text AS "organizationStatus", o."paymentAccountStatus"::text AS "paymentAccountStatus",
+           (m.id IS NOT NULL AND m."revokedAt" IS NULL) AS "mercadoPagoConnected"
+      FROM "Event" e
+      JOIN "Organization" o ON o.id = e."organizationId"
+      LEFT JOIN "Venue" v ON v.id = e."venueId"
+      LEFT JOIN "MercadoPagoAccount" m ON m."organizationId" = e."organizationId"
+     WHERE e.id = ${eventId}
+       FOR UPDATE OF e`;
+  if (!row) return null;
+  const date = (d: Date | string) => new Date(d);
+  return {
+    ...row,
+    suspendedAt: row.suspendedAt ? date(row.suspendedAt) : null,
+    salesStartAt: date(row.salesStartAt),
+    salesEndAt: date(row.salesEndAt),
+    startsAt: date(row.startsAt),
+    endsAt: date(row.endsAt),
+    venue: { capacity: row.venueCapacity },
+    organization: { status: row.organizationStatus, paymentAccountStatus: row.paymentAccountStatus },
+  };
+}
+
 export async function lockOrder(tx: Tx, orderId: string) {
   await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${orderId} FOR UPDATE`;
 }
@@ -54,50 +107,74 @@ export async function lockCouponsOfOrders(tx: Tx, where: Prisma.OrderWhereInput,
   await lockCoupons(tx, [...rows.map((r) => r.couponId), ...extra]);
 }
 
+type ReleaseStatus = Extract<OrderStatus, "EXPIRED" | "CANCELLED" | "PAYMENT_FAILED">;
+
 /**
  * Libera as reservas de um pedido pendente. Pré-condição: trava do evento.
  * Retorna false se o pedido não estava mais pendente (idempotente).
  */
-export async function releaseOrderTx(
-  tx: Tx,
-  orderId: string,
-  status: Extract<OrderStatus, "EXPIRED" | "CANCELLED" | "PAYMENT_FAILED">,
-  reason: string,
-  now = new Date(),
-): Promise<boolean> {
-  const { count } = await tx.order.updateMany({ where: { id: orderId, status: "PENDING_PAYMENT" }, data: { status, cancelledAt: now } });
-  if (!count) return false;
-  const { couponId, eventId, organizationId } = await tx.order.findUniqueOrThrow({
-    where: { id: orderId },
-    select: { couponId: true, eventId: true, organizationId: true },
+export async function releaseOrderTx(tx: Tx, orderId: string, status: ReleaseStatus, reason: string, now = new Date()): Promise<boolean> {
+  return (await releaseOrdersTx(tx, { id: orderId }, status, reason, now)).length === 1;
+}
+
+/**
+ * Libera, em lote, os pedidos PENDENTES que casam com `where` (os demais são ignorados:
+ * idempotente). Pré-condição: trava do evento de cada pedido e dos cupons deles
+ * (lockCouponsOfOrders). Número fixo de instruções, qualquer que seja a quantidade de
+ * pedidos: um por cupom e um por tipo de ingresso envolvidos, mais quatro. Antes eram
+ * ~7 por pedido, e quem comprava num pico pagava a liberação de todos os vencidos do
+ * evento com o evento travado. Devolve os ids liberados.
+ */
+export async function releaseOrdersTx(tx: Tx, where: Prisma.OrderWhereInput, status: ReleaseStatus, reason: string, now = new Date()): Promise<string[]> {
+  const released = await tx.order.updateManyAndReturn({
+    where: { AND: [where, { status: "PENDING_PAYMENT" }] },
+    data: { status, cancelledAt: now },
+    select: { id: true, couponId: true, eventId: true, organizationId: true },
   });
-  if (couponId) await tx.coupon.update({ where: { id: couponId }, data: { timesReserved: { decrement: 1 } } });
-  const reservations = await tx.ticketInventoryReservation.findMany({
-    where: { orderId, status: "ACTIVE" },
-    include: { ticketType: { select: { kind: true } } },
-  });
-  for (const r of reservations) {
-    await tx.ticketType.update({ where: { id: r.ticketTypeId }, data: { quantityReserved: { decrement: r.quantity } } });
+  if (!released.length) return [];
+  const ids = released.map((o) => o.id);
+  // Contadores somados por linha e atualizados em ordem de id (ordem estável entre transações).
+  const sumBy = (pairs: [string, number][]) => {
+    const m = new Map<string, number>();
+    for (const [k, n] of pairs) m.set(k, (m.get(k) ?? 0) + n);
+    return [...m].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  };
+  for (const [id, n] of sumBy(released.filter((o) => o.couponId).map((o) => [o.couponId!, 1]))) {
+    await tx.coupon.update({ where: { id }, data: { timesReserved: { decrement: n } } });
   }
-  await tx.ticketInventoryReservation.updateMany({
-    where: { orderId, status: "ACTIVE" },
-    data: { status: "RELEASED", releasedAt: now, releaseReason: reason },
+  const reservations = await tx.ticketInventoryReservation.findMany({
+    where: { orderId: { in: ids }, status: "ACTIVE" },
+    select: { orderId: true, ticketTypeId: true, quantity: true, ticketType: { select: { kind: true } } },
   });
-  // Lugar marcado: os assentos voltam a ficar livres (a escolha fica em OrderItem.seatIds).
-  await releaseSeatsTx(tx, orderId);
-  const halfQuantity = reservations.filter((r) => r.ticketType.kind === "HALF_PRICE").reduce((s, r) => s + r.quantity, 0);
-  if (halfQuantity) {
-    // A meia volta ao saldo da cota (L7c); o estado é o de depois da devolução.
-    const { state } = await loadHalfPriceStateTx(tx, eventId, now);
-    await audit(tx, {
-      organizationId,
-      action: "half_price.reservation_released",
-      entityType: "Order",
-      entityId: orderId,
-      metadata: { orderStatus: status, reason, halfQuantity, ...halfPriceSnapshot(state) },
+  for (const [id, n] of sumBy(reservations.map((r) => [r.ticketTypeId, r.quantity]))) {
+    await tx.ticketType.update({ where: { id }, data: { quantityReserved: { decrement: n } } });
+  }
+  if (reservations.length) {
+    await tx.ticketInventoryReservation.updateMany({
+      where: { orderId: { in: ids }, status: "ACTIVE" },
+      data: { status: "RELEASED", releasedAt: now, releaseReason: reason },
     });
   }
-  return true;
+  // Lugar marcado: os assentos voltam a ficar livres (a escolha fica em OrderItem.seatIds).
+  await releaseSeatsTx(tx, ids);
+  // A meia volta ao saldo da cota (L7c): uma auditoria por pedido, com o estado de depois
+  // da devolução do lote (com um pedido só, o mesmo de antes).
+  const halfByOrder = new Map<string, number>();
+  for (const r of reservations) if (r.ticketType.kind === "HALF_PRICE") halfByOrder.set(r.orderId, (halfByOrder.get(r.orderId) ?? 0) + r.quantity);
+  const states = new Map<string, Awaited<ReturnType<typeof loadHalfPriceStateTx>>["state"]>();
+  for (const o of released) {
+    const halfQuantity = halfByOrder.get(o.id);
+    if (!halfQuantity) continue;
+    if (!states.has(o.eventId)) states.set(o.eventId, (await loadHalfPriceStateTx(tx, o.eventId, now)).state);
+    await audit(tx, {
+      organizationId: o.organizationId,
+      action: "half_price.reservation_released",
+      entityType: "Order",
+      entityId: o.id,
+      metadata: { orderStatus: status, reason, halfQuantity, ...halfPriceSnapshot(states.get(o.eventId)!) },
+    });
+  }
+  return ids;
 }
 
 /** Auditoria da venda de meia (L7c). Pré-condição: contadores já convertidos em vendidos. */
@@ -117,9 +194,7 @@ async function auditHalfPriceSoldTx(tx: Tx, order: OrderWithItems, now: Date, la
 async function releaseExpiredForEventTx(tx: Tx, eventId: string, now: Date) {
   const where = { eventId, status: "PENDING_PAYMENT", expiresAt: { lte: now } } satisfies Prisma.OrderWhereInput;
   await lockCouponsOfOrders(tx, where);
-  const stale = await tx.order.findMany({ where, select: { id: true } });
-  for (const o of stale) await releaseOrderTx(tx, o.id, "EXPIRED", "reservation_expired", now);
-  return stale.length;
+  return (await releaseOrdersTx(tx, where, "EXPIRED", "reservation_expired", now)).length;
 }
 
 /** Job periódico: expira reservas vencidas em todos os eventos. */
@@ -356,16 +431,16 @@ export async function createOrder(db: Db, actor: Actor, raw: CreateOrderInput, o
 
   try {
     const create = async (tx: Tx) => {
-      await lockEvent(tx, input.eventId);
-      const event = await tx.event.findUnique({
-        where: { id: input.eventId },
-        include: {
-          organization: {
-            include: { mercadoPagoAccount: { select: { revokedAt: true } } },
-          },
-          venue: { select: { capacity: true } },
-        },
-      });
+      // Regra de comissão travada (FOR SHARE) ANTES do evento: as consultas dela ficam fora
+      // do trecho em que o evento está travado e as compras do evento fazem fila. Sem ciclo
+      // de travas: quem trava a regra em modo exclusivo (correção/exclusão pelo admin,
+      // commission.ts) nunca trava evento. A organização de um evento não muda.
+      const owner = await tx.event.findUnique({ where: { id: input.eventId }, select: { organizationId: true } });
+      if (!owner) throw notFound("Evento indisponível.");
+      const rule = await lockCommissionRuleForOrder(tx, owner.organizationId, input.eventId, now);
+      // Origem da venda: só lê o link rastreado (sem trava), também fora do trecho travado.
+      const attribution = await resolveAttributionTx(tx, input.eventId, input.attribution);
+      const event = await lockEventForOrderTx(tx, input.eventId);
       if (!event || event.status !== "PUBLISHED") throw notFound("Evento indisponível.");
       if (event.organization.status !== "APPROVED") throw new AppError("SALES_CLOSED", "Vendas indisponíveis para este organizador.");
       if (event.suspendedAt) throw new AppError("SALES_CLOSED", "As vendas deste evento estão pausadas pela plataforma.");
@@ -381,10 +456,10 @@ export async function createOrder(db: Db, actor: Actor, raw: CreateOrderInput, o
       if (couponCode && !couponRef) throw couponUnavailable();
       await lockCouponsOfOrders(tx, { eventId: event.id, status: "PENDING_PAYMENT", OR: [{ expiresAt: { lte: now } }, { userId: actor.id }] }, [couponRef?.id]);
 
-      await releaseExpiredForEventTx(tx, event.id, now);
-      // Um pedido pendente por usuário/evento: o anterior é liberado.
-      const previous = await tx.order.findMany({ where: { userId: actor.id, eventId: event.id, status: "PENDING_PAYMENT" }, select: { id: true } });
-      for (const p of previous) await releaseOrderTx(tx, p.id, "CANCELLED", "replaced_by_new_order", now);
+      // Vencidos do evento e, depois, o pendente anterior do comprador (um por usuário/evento),
+      // cada grupo liberado em lote (cupons já travados acima).
+      await releaseOrdersTx(tx, { eventId: event.id, expiresAt: { lte: now } }, "EXPIRED", "reservation_expired", now);
+      await releaseOrdersTx(tx, { userId: actor.id, eventId: event.id }, "CANCELLED", "replaced_by_new_order", now);
 
       const ticketTypes = await tx.ticketType.findMany({ where: { eventId: event.id } });
       const byId = new Map(ticketTypes.map((t) => [t.id, t]));
@@ -438,8 +513,7 @@ export async function createOrder(db: Db, actor: Actor, raw: CreateOrderInput, o
       const coupon = couponRef ? await validateCouponTx(tx, couponRef.id, actor.id, event.id, now) : null;
       const discounts = coupon ? couponDiscounts(coupon, [...merged.keys()].map((id) => byId.get(id)!), ticketTypes) : new Map<string, number>();
 
-      // Preços SEMPRE do banco.
-      const rule = await lockCommissionRuleForOrder(tx, event.organizationId, event.id, now);
+      // Preços SEMPRE do banco (regra travada no início da transação).
       const fees = computeFees(
         [...merged.values()].map((i) => ({
           ticketTypeId: i.ticketTypeId,
@@ -454,13 +528,10 @@ export async function createOrder(db: Db, actor: Actor, raw: CreateOrderInput, o
       if (negative?.discountPerUnitCents)
         throw new AppError("VALIDATION", "Desconto alto demais para este ingresso: o preço com desconto fica menor que a taxa da plataforma.");
       if (negative) throw new AppError("VALIDATION", "O preço deste ingresso é menor que a taxa da plataforma.");
-      const attribution = await resolveAttributionTx(tx, event.id, input.attribution);
       const isFree = fees.totalCents === 0;
       if (!isFree && opts.paymentsAvailable === false)
         throw new AppError("SALES_CLOSED", "A compra de ingressos pagos está temporariamente indisponível.");
-      const mercadoPagoConnected =
-        event.organization.mercadoPagoAccount?.revokedAt === null;
-      if (!isFree && opts.providerId === "mercadopago" && !mercadoPagoConnected)
+      if (!isFree && opts.providerId === "mercadopago" && !event.mercadoPagoConnected)
         throw new AppError("SALES_CLOSED", "O organizador precisa conectar o Mercado Pago antes de vender ingressos pagos.");
       if (
         !isFree &&
@@ -558,7 +629,12 @@ export async function createOrder(db: Db, actor: Actor, raw: CreateOrderInput, o
           ...(attribution.trackingLinkId ? { trackingLinkId: attribution.trackingLinkId } : {}),
         },
       });
-      return tx.order.findUniqueOrThrow({ where: { id: order.id } });
+      // Gratuito: finalizePaidOrderTx mudou o pedido, então relê. Pago: nada mais mudou a
+      // linha desde o INSERT (uma consulta a menos com o evento travado).
+      if (isFree && !opts.checkoutReviewRequired) return tx.order.findUniqueOrThrow({ where: { id: order.id } });
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars -- os itens não fazem parte do retorno
+      const { items, ...created } = order;
+      return created;
     };
     const created = opts.transaction ? await create(opts.transaction) : await db.$transaction(create, TX_OPTIONS);
     if (created.status === "PAID" && !opts.transaction) notifyOrderPaid(db, created.id);
