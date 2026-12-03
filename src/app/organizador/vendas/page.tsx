@@ -48,11 +48,12 @@ async function Content({ searchParams }: { searchParams: Promise<Params> }) {
   const period = parseSalesPeriod({ de: sp.de, ate: sp.ate });
   const events = await db.event.findMany({ where: { organizationId: org.id }, select: { id: true, title: true }, orderBy: { startsAt: "desc" } });
   const eventId = events.some((e) => e.id === sp.evento) ? sp.evento! : "";
-  const report = await salesReport(db, user, org.id, { period, eventId: eventId || null });
   const filters = { de: period.de || undefined, ate: period.ate || undefined, evento: eventId || undefined };
-  const fin = await organizerFinancials(db, user, org.id);
-  const payouts = await organizerPayouts(db, user, org.id, Number(sp.repasses) || 1);
-  const [orders, halfEvents, sources, coupons] = await Promise.all([
+  // Independentes: em paralelo (antes, três idas ao banco em sequência antes das demais).
+  const [report, fin, payouts, orders, halfEvents, sources, coupons] = await Promise.all([
+    salesReport(db, user, org.id, { period, eventId: eventId || null }),
+    organizerFinancials(db, user, org.id),
+    organizerPayouts(db, user, org.id, Number(sp.repasses) || 1),
     db.order.findMany({
       where: { organizationId: org.id, status: { notIn: ["PENDING_PAYMENT", "EXPIRED", "CANCELLED"] } },
       include: { event: { select: { title: true } }, payments: { select: { method: true, status: true, processingFeeCents: true } } },

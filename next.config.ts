@@ -77,7 +77,30 @@ export const securityHeaders = [
   ...(isDev ? [] : [{ key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" }]),
 ];
 
+/**
+ * Capas no armazenamento de objetos (OBJECT_STORAGE_PUBLIC_URL): passam pelo otimizador de
+ * imagens (srcset em WebP/AVIF, no tamanho da tela) em vez de ir do jeito que foram enviadas,
+ * até 5 MB (M2 da auditoria de desempenho). Só esse endereço: o otimizador não abre para
+ * qualquer host. Lido no build; sem a variável, as capas continuam sem otimização.
+ */
+function coverImageBase() {
+  const raw = process.env.OBJECT_STORAGE_PUBLIC_URL?.replace(/\/$/, "");
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    return url.protocol === "https:" ? url : null;
+  } catch {
+    return null;
+  }
+}
+const coverBase = coverImageBase();
+
 const nextConfig: NextConfig = {
+  // Lido pelo EventCover (servidor e navegador) para decidir quais capas otimizar.
+  env: { COVER_IMAGE_BASE: coverBase ? coverBase.href.replace(/\/$/, "") : "" },
+  images: {
+    remotePatterns: coverBase ? [{ protocol: "https", hostname: coverBase.hostname, pathname: `${coverBase.pathname.replace(/\/$/, "")}/**` }] : [],
+  },
   // Pasta .next/standalone para a imagem Docker (Dockerfile, docs/deploy-cloud-run.md).
   // Só no build do container: no Windows o standalone pode exigir symlinks, e a
   // Vercel não precisa dele.

@@ -8,7 +8,6 @@ import { buttonVariants } from "@/components/ui/button";
 import { EventCard, EventGrid, EventGridSkeleton } from "@/components/site/event-card";
 import { ExternalEventCard } from "@/components/site/external-event-card";
 import { FullRowsGrid } from "@/components/site/full-rows-grid";
-import { featuredExternalEvents, listPublicExternalEvents } from "@/server/services/external-events";
 import { CategoryChips } from "@/components/site/category-chips";
 import { SmartEventSearch } from "@/components/site/smart-event-search";
 import { EventCarousel } from "@/components/site/event-carousel";
@@ -21,9 +20,20 @@ import { UseLocationButton } from "@/components/site/use-location-button";
 import { jsonLdHtml, siteJsonLd } from "@/lib/structured-data";
 import { cn } from "@/lib/utils";
 import { db } from "@/server/db";
-import { eventsInCity, featuredEvents, featuredOrganizers, getPublicCity, listCategories, recommendedEvents, weekendEvents } from "@/server/services/catalog";
+import { recommendedEvents } from "@/server/services/catalog";
+import {
+  cachedCategories,
+  cachedEventsInCity,
+  cachedExternalEventsInCity,
+  cachedFeaturedEvents,
+  cachedFeaturedExternalEvents,
+  cachedFeaturedOrganizers,
+  cachedPlatformCommissionRule,
+  cachedPublicCity,
+  cachedWeekendEvents,
+  cachedWeekendExternalEvents,
+} from "@/server/services/public-cache";
 import { getCurrentUser } from "@/server/auth/current";
-import { currentPlatformCommissionRule } from "@/server/services/commission";
 
 // Título e descrição com o que as pessoas buscam ("ingressos", "shows", "festas", "o que
 // fazer hoje/no fim de semana"); o endereço canônico fica sem ?cidade etc.
@@ -182,7 +192,8 @@ function Section({ title, subtitle, href, action, children }: { title: string; s
 }
 
 async function HeroCategories() {
-  const categories = await listCategories(db);
+  await connection();
+  const categories = await cachedCategories();
   return <CategoryChips tone="hero" compact categories={categories} hrefFor={(slug) => (slug ? `/eventos?categoria=${slug}` : "/eventos")} />;
 }
 
@@ -206,7 +217,7 @@ const featuredItems = cache(async () => {
   await connection();
   // Mesmos critérios de antes: destaque, publicado, de organização aprovada e não encerrado.
   // Destaques externos (publicados e visíveis) entram junto, por data, e levam ao link externo.
-  const [events, external] = await Promise.all([featuredEvents(db, FEATURED_MAX), featuredExternalEvents(db, { limit: FEATURED_MAX })]);
+  const [events, external] = await Promise.all([cachedFeaturedEvents(FEATURED_MAX), cachedFeaturedExternalEvents(FEATURED_MAX)]);
   return [...events.map((e) => ({ kind: "native" as const, at: e.startsAt.getTime(), e })), ...external.map((e) => ({ kind: "external" as const, at: e.startsAt.getTime(), e }))]
     .sort((a, b) => a.at - b.at)
     .slice(0, FEATURED_MAX);
@@ -223,16 +234,17 @@ const nearbyData = cache(async () => {
   const slug = jar.get(CITY_COOKIE)?.value;
   const fromLocation = jar.get(CITY_SOURCE_COOKIE)?.value === "localizacao";
   await connection();
-  const city = slug ? await getPublicCity(db, slug) : null;
-  const target = city ?? (await getPublicCity(db, "sao-paulo-sp"));
+  // Só slug com cara de slug vira chave do cache compartilhado (cookie é do visitante).
+  const city = slug && /^[a-z0-9-]{1,120}$/.test(slug) ? await cachedPublicCity(slug) : null;
+  const target = city ?? (await cachedPublicCity("sao-paulo-sp"));
   if (!target) return { city, target, fromLocation, events: [], external: [] };
   const skip = await featuredShown();
   // Busca a mais o que pode ser pulado, para a seção não ficar menor por causa do carrossel.
-  const events = without(await eventsInCity(db, target.slug, NEARBY_MAX + skip.native.size), skip.native, NEARBY_MAX);
+  const events = without(await cachedEventsInCity(target.slug, NEARBY_MAX + skip.native.size), skip.native, NEARBY_MAX);
   // Completa com eventos externos publicados da cidade (cidade só com externos não aparece vazia).
   const external =
     events.length < NEARBY_MAX
-      ? without(await listPublicExternalEvents(db, { cityId: target.id, take: NEARBY_MAX - events.length + skip.external.size }), skip.external, NEARBY_MAX - events.length)
+      ? without(await cachedExternalEventsInCity(target.id, NEARBY_MAX - events.length + skip.external.size), skip.external, NEARBY_MAX - events.length)
       : [];
   return { city, target, fromLocation, events, external };
 });
@@ -298,7 +310,7 @@ async function Recommended() {
 /** Mesma regra de plataforma vigente que /publique-seu-evento#taxas mostra (o admin pode alterá-la). */
 async function CommissionSummary() {
   await connection();
-  const rule = await currentPlatformCommissionRule(db);
+  const rule = await cachedPlatformCommissionRule();
   if (!rule) return null;
   // O valor fixo é sempre do comprador; o percentual, de quem a regra disser.
   const how =
@@ -312,7 +324,7 @@ async function CommissionSummary() {
 
 async function FeaturedOrganizers() {
   await connection();
-  const orgs = await featuredOrganizers(db);
+  const orgs = await cachedFeaturedOrganizers();
   if (!orgs.length) return null;
   return (
     <Section title="Organizadores em destaque" subtitle="Quem tem mais eventos no ar agora">
@@ -344,11 +356,11 @@ async function Weekend() {
   const [featured, nearby] = await Promise.all([featuredShown(), nearbyData()]);
   const skipNative = new Set([...featured.native, ...nearby.events.map((e) => e.slug)]);
   const skipExternal = new Set([...featured.external, ...nearby.external.map((e) => e.slug)]);
-  const events = without(await weekendEvents(db, WEEKEND_MAX + skipNative.size), skipNative, WEEKEND_MAX);
+  const events = without(await cachedWeekendEvents(WEEKEND_MAX + skipNative.size), skipNative, WEEKEND_MAX);
   // Completa com eventos externos publicados do mesmo fim de semana (mesma janela de /eventos?data=fim-de-semana).
   const external =
     events.length < WEEKEND_MAX
-      ? without(await listPublicExternalEvents(db, { date: "fim-de-semana", take: WEEKEND_MAX - events.length + skipExternal.size }), skipExternal, WEEKEND_MAX - events.length)
+      ? without(await cachedWeekendExternalEvents(WEEKEND_MAX - events.length + skipExternal.size), skipExternal, WEEKEND_MAX - events.length)
       : [];
   if (!external.length) return <EventGrid events={events} emptyText="Nenhum evento neste fim de semana ainda." />;
   return (

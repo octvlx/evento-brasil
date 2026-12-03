@@ -141,21 +141,13 @@ export async function organizerDashboard(db: Db, actor: Actor, organizationId: s
 
   if (!canFinance) return { role: membership.role, upcomingEvents, pastCount, alerts, recentOrders: null, eventPerformance: null };
 
-  const [recentOrders, revenueRows, recentEvents] = await Promise.all([
+  const [recentOrders, recentEvents] = await Promise.all([
     db.order.findMany({
       where: { organizationId, status: { in: [...PAID_LIKE] } },
       orderBy: { paidAt: "desc" },
       take: 8,
       select: { id: true, publicCode: true, buyerName: true, totalCents: true, status: true, paidAt: true, isSimulated: true, event: { select: { title: true } } },
     }),
-    db.$queryRaw<{ eventId: string; gross: bigint; refunds: bigint }[]>`
-      SELECT o."eventId" AS "eventId",
-        COALESCE(SUM(CASE WHEN l.type = 'SALE' AND l.account = 'CUSTOMER_FUNDS' AND l.direction = 'DEBIT' THEN l."amountCents" END), 0)::bigint AS gross,
-        COALESCE(SUM(CASE WHEN l.type IN ('REFUND', 'CHARGEBACK') AND l.account = 'CUSTOMER_FUNDS' AND l.direction = 'CREDIT' THEN l."amountCents" END), 0)::bigint AS refunds
-      FROM "FinancialLedgerEntry" l
-      JOIN "Order" o ON o.id = l."orderId"
-      WHERE l."organizationId" = ${organizationId}
-      GROUP BY o."eventId"`,
     db.event.findMany({
       where: { organizationId, status: { in: ["PUBLISHED", "COMPLETED", "CANCELLED"] } },
       orderBy: { startsAt: "desc" },
@@ -163,9 +155,21 @@ export async function organizerDashboard(db: Db, actor: Actor, organizationId: s
       select: { id: true, title: true, status: true, endsAt: true, capacity: true },
     }),
   ]);
-  const soldRows = recentEvents.length
-    ? await db.issuedTicket.groupBy({ by: ["eventId"], where: { eventId: { in: recentEvents.map((e) => e.id) }, status: { in: ["VALID", "CHECKED_IN"] } }, _count: true })
-    : [];
+  const recentIds = recentEvents.map((e) => e.id);
+  const [soldRows, revenueRows] = await Promise.all([
+    recentIds.length ? db.issuedTicket.groupBy({ by: ["eventId"], where: { eventId: { in: recentIds }, status: { in: ["VALID", "CHECKED_IN"] } }, _count: true }) : [],
+    // Razão só dos eventos mostrados (antes: o histórico inteiro da organização a cada abertura).
+    recentIds.length
+      ? db.$queryRaw<{ eventId: string; gross: bigint; refunds: bigint }[]>`
+          SELECT o."eventId" AS "eventId",
+            COALESCE(SUM(CASE WHEN l.type = 'SALE' AND l.account = 'CUSTOMER_FUNDS' AND l.direction = 'DEBIT' THEN l."amountCents" END), 0)::bigint AS gross,
+            COALESCE(SUM(CASE WHEN l.type IN ('REFUND', 'CHARGEBACK') AND l.account = 'CUSTOMER_FUNDS' AND l.direction = 'CREDIT' THEN l."amountCents" END), 0)::bigint AS refunds
+          FROM "FinancialLedgerEntry" l
+          JOIN "Order" o ON o.id = l."orderId"
+          WHERE l."organizationId" = ${organizationId} AND o."eventId" IN (${Prisma.join(recentIds)})
+          GROUP BY o."eventId"`
+      : [],
+  ]);
   const revenue = new Map(revenueRows.map((r) => [r.eventId, { gross: Number(r.gross), refunds: Number(r.refunds) }]));
   const eventPerformance = recentEvents.map((e) => ({
     id: e.id,
@@ -215,7 +219,7 @@ export type PayoutState = "RELEASED" | "PENDING" | "REFUNDED" | "UNKNOWN";
 export async function organizerPayouts(db: Db, actor: Actor, organizationId: string, page = 1, now = new Date()) {
   await assertOrgPermission(db, actor, organizationId, "finance:read");
   const where: Prisma.PaymentWhereInput = { order: { organizationId }, status: { in: ["PAID", "DISPUTED", "REFUNDED", "CHARGED_BACK"] }, amountCents: { gt: 0 } };
-  const [total, rows, all] = await Promise.all([
+  const [total, rows, [sums]] = await Promise.all([
     db.payment.count({ where }),
     db.payment.findMany({
       where,
@@ -237,10 +241,28 @@ export async function organizerPayouts(db: Db, actor: Actor, organizationId: str
       skip: (Math.max(1, Math.trunc(page) || 1) - 1) * PAYOUTS_PAGE_SIZE,
       take: PAYOUTS_PAGE_SIZE,
     }),
-    db.payment.findMany({
-      where,
-      select: { status: true, providerReleaseAt: true, providerReleaseStatus: true, providerNetCents: true, amountCents: true, processingFeeCents: true, order: { select: { totalCents: true, commissionCents: true } } },
-    }),
+    // Totais somados no banco, com as mesmas regras de `stateOf` e `estimate` abaixo (antes:
+    // todos os pagamentos da organização carregados a cada abertura da página).
+    db.$queryRaw<{ released: bigint | null; pending: bigint | null; next_release: Date | null }[]>`
+      WITH p AS (
+        SELECT pay."providerReleaseAt" AS release_at,
+               COALESCE(pay."providerNetCents", o."totalCents" - o."commissionCents" - COALESCE(pay."processingFeeCents", 0)) AS net,
+               CASE
+                 WHEN pay.status IN ('REFUNDED', 'CHARGED_BACK') THEN 'REFUNDED'
+                 WHEN pay."providerReleaseStatus" = 'released'
+                   OR (pay."providerReleaseAt" <= ${now} AND pay."providerReleaseStatus" IS DISTINCT FROM 'pending') THEN 'RELEASED'
+                 WHEN pay."providerReleaseAt" IS NOT NULL OR pay."providerReleaseStatus" = 'pending' THEN 'PENDING'
+                 ELSE 'UNKNOWN'
+               END AS state
+          FROM "Payment" pay JOIN "Order" o ON o.id = pay."orderId"
+         WHERE o."organizationId" = ${organizationId}
+           AND pay.status IN ('PAID', 'DISPUTED', 'REFUNDED', 'CHARGED_BACK')
+           AND pay."amountCents" > 0
+      )
+      SELECT SUM(net) FILTER (WHERE state = 'RELEASED')::bigint AS released,
+             SUM(net) FILTER (WHERE state = 'PENDING')::bigint AS pending,
+             MIN(release_at) FILTER (WHERE state = 'PENDING') AS next_release
+        FROM p`,
   ]);
   const estimate = (p: { providerNetCents: number | null; processingFeeCents: number | null; order: { totalCents: number; commissionCents: number } }) =>
     p.providerNetCents ?? p.order.totalCents - p.order.commissionCents - (p.processingFeeCents ?? 0);
@@ -250,17 +272,9 @@ export async function organizerPayouts(db: Db, actor: Actor, organizationId: str
     if (p.providerReleaseAt || p.providerReleaseStatus === "pending") return "PENDING";
     return "UNKNOWN";
   };
-  let releasedCents = 0;
-  let pendingCents = 0;
-  let nextReleaseAt: Date | null = null;
-  for (const p of all) {
-    const st = stateOf(p);
-    if (st === "RELEASED") releasedCents += estimate(p);
-    if (st === "PENDING") {
-      pendingCents += estimate(p);
-      if (p.providerReleaseAt && (!nextReleaseAt || p.providerReleaseAt < nextReleaseAt)) nextReleaseAt = p.providerReleaseAt;
-    }
-  }
+  const releasedCents = Number(sums?.released ?? 0);
+  const pendingCents = Number(sums?.pending ?? 0);
+  const nextReleaseAt = sums?.next_release ? new Date(sums.next_release) : null;
   return {
     total,
     page: Math.min(Math.max(1, Math.trunc(page) || 1), Math.max(1, Math.ceil(total / PAYOUTS_PAGE_SIZE))),
@@ -806,11 +820,15 @@ export async function couponUsage(db: Db, actor: Actor, organizationId: string) 
 
 const SOLD_STATUSES = Prisma.sql`('PAID', 'REFUND_PENDING', 'REFUNDED', 'DISPUTED')`;
 const REFUND_STATUSES = Prisma.sql`('REFUND_PENDING', 'REFUNDED')`;
-// Reembolsos que contam (integrais e parciais): todos menos os desfeitos pelo admin.
-const COUNTED_REFUNDS = Prisma.sql`SELECT "orderId", SUM("amountCents") AS cents FROM "Refund" WHERE status <> 'REJECTED' GROUP BY 1`;
+// Reembolsos que contam (integrais e parciais): todos menos os desfeitos pelo admin. Por
+// pedido (LATERAL, pelo índice de orderId): antes era uma subconsulta agrupada sobre os
+// reembolsos da plataforma inteira em todo relatório. `cents` é NULL sem reembolso.
+const COUNTED_REFUNDS = Prisma.sql`LEFT JOIN LATERAL (
+  SELECT SUM(r."amountCents") AS cents FROM "Refund" r WHERE r."orderId" = o.id AND r.status <> 'REJECTED') rf ON TRUE`;
 // Ingressos cobertos por reembolso parcial, por item (o integral conta o item inteiro).
-const PARTIAL_REFUND_TICKETS = Prisma.sql`SELECT t."orderItemId", COUNT(*) AS c FROM "IssuedTicket" t JOIN "Refund" r ON r.id = t."refundId"
-  WHERE r.partial AND r.status <> 'REJECTED' GROUP BY 1`;
+const PARTIAL_REFUND_TICKETS = Prisma.sql`LEFT JOIN LATERAL (
+  SELECT COUNT(*) AS c FROM "IssuedTicket" t JOIN "Refund" r ON r.id = t."refundId"
+   WHERE t."orderItemId" = oi.id AND r.partial AND r.status <> 'REJECTED') pt ON TRUE`;
 
 export interface SalesFilters {
   eventId?: string | null;
@@ -843,9 +861,9 @@ export async function salesReport(db: Db, actor: Actor, organizationId: string, 
     db.$queryRaw<{ orders: number; gross: bigint | null; ticket_net: bigint | null; discount: bigint | null; service_fee: bigint | null; refunded_orders: number; refunded: bigint | null }[]>`
       SELECT COUNT(*)::int AS orders, SUM(o."totalCents")::bigint AS gross, SUM(o."subtotalCents")::bigint AS ticket_net,
              SUM(o."discountCents")::bigint AS discount, SUM(o."serviceFeeCents")::bigint AS service_fee,
-             (COUNT(*) FILTER (WHERE rf."orderId" IS NOT NULL))::int AS refunded_orders,
+             (COUNT(*) FILTER (WHERE rf.cents IS NOT NULL))::int AS refunded_orders,
              SUM(rf.cents)::bigint AS refunded
-      FROM "Order" o LEFT JOIN (${COUNTED_REFUNDS}) rf ON rf."orderId" = o.id WHERE ${where}`,
+      FROM "Order" o ${COUNTED_REFUNDS} WHERE ${where}`,
     db.$queryRaw<{ tickets: bigint | null }[]>`
       SELECT SUM(oi.quantity)::bigint AS tickets FROM "OrderItem" oi JOIN "Order" o ON o.id = oi."orderId" WHERE ${where}`,
     db.$queryRaw<{ ticket_type_id: string; name: string; kind: string; event_id: string; event_title: string; price_cents: number; tickets: bigint; net: bigint; discount: bigint; refunded_tickets: bigint }[]>`
@@ -857,7 +875,7 @@ export async function salesReport(db: Db, actor: Actor, organizationId: string, 
              COALESCE(SUM(CASE WHEN o.status::text IN ${REFUND_STATUSES} THEN oi.quantity ELSE COALESCE(pt.c, 0) END), 0)::bigint AS refunded_tickets
       FROM "OrderItem" oi
       JOIN "Order" o ON o.id = oi."orderId"
-      LEFT JOIN (${PARTIAL_REFUND_TICKETS}) pt ON pt."orderItemId" = oi.id
+      ${PARTIAL_REFUND_TICKETS}
       JOIN "TicketType" tt ON tt.id = oi."ticketTypeId"
       JOIN "Event" e ON e.id = o."eventId"
       WHERE ${where}
