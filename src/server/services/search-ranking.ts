@@ -1,17 +1,22 @@
 // Busca textual dos eventos públicos com relevância, no PostgreSQL. Sem extensão
-// (unaccent/pg_trgm) nem migração: acentos saem com translate() e tudo o que não
-// é letra/número vira espaço, igual a `normalizeSearchText` no TypeScript.
+// (unaccent/pg_trgm): acentos saem com translate() e tudo o que não é letra/número vira
+// espaço, igual a `normalizeSearchText` no TypeScript. Resumo e descrição (o texto longo)
+// já vêm normalizados em "Event"."searchText", mantido por trigger (migração
+// 20261203120000_event_search_text): normalizá-los aqui custava ~150 ms por passada com
+// 500 eventos, em cada busca e sugestão. Os campos curtos (título, local, cidade,
+// categoria, organizador) continuam normalizados na consulta.
 // Consultas sempre parametrizadas ($queryRaw com template do Prisma).
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { normalizeSearchText, searchTokens } from "@/lib/search-query";
 import type { Db } from "../db";
 
-const ACCENTED = "áàâãäåéèêëíìîïóòôõöúùûüçñýÿ";
-const PLAIN = "aaaaaaeeeeiiiiooooouuuucnyy";
+/** Também na função SQL "eb_search_norm" da migração: os dois precisam ser idênticos. */
+export const ACCENTED = "áàâãäåéèêëíìîïóòôõöúùûüçñýÿ";
+export const PLAIN = "aaaaaaeeeeiiiiooooouuuucnyy";
 
 /** Expressão SQL normalizada, com espaço nas pontas (casamento por palavra inteira). */
-const norm = (sql: Prisma.Sql) => Prisma.sql`(' ' || regexp_replace(translate(lower(coalesce(${sql}, '')), ${ACCENTED}, ${PLAIN}), '[^a-z0-9]+', ' ', 'g') || ' ')`;
+export const norm = (sql: Prisma.Sql) => Prisma.sql`(' ' || regexp_replace(translate(lower(coalesce(${sql}, '')), ${ACCENTED}, ${PLAIN}), '[^a-z0-9]+', ' ', 'g') || ' ')`;
 
 // Mesmas regras de `publicEventWhere` (catalog.ts): publicado, não suspenso, não privado,
 // não encerrado e de organização aprovada. Quem usa os ids ainda aplica `publicEventWhere`.
@@ -54,14 +59,20 @@ function rankingQuery(text: string, opts: RankOptions = {}): Prisma.Sql {
     SELECT 1 FROM "TicketType" tt WHERE tt."eventId" = e.id AND tt."isHidden" = FALSE
       AND tt."priceCents" >= ${opts.priceRange.min}
       ${opts.priceRange.max === undefined ? Prisma.empty : Prisma.sql`AND tt."priceCents" <= ${opts.priceRange.max}`})` : Prisma.empty;
+  // `doc` (todos os campos) é a soma das partes já normalizadas: cada parte começa e termina
+  // com espaço, então "palavra começando com o termo" casa igual ao texto normalizado inteiro.
+  // Sem searchText (linha que o trigger ainda não viu), normaliza na hora.
   return Prisma.sql`
     WITH docs AS (
+      SELECT id, "startsAt", "categoryId", t, v, org, d, t || d || v || cn || vcn || kn || org AS doc FROM (
       SELECT e.id, e."startsAt", e."categoryId",
              ${norm(Prisma.sql`e.title`)} AS t,
              ${norm(Prisma.sql`v.name`)} AS v,
              ${norm(Prisma.sql`o.name`)} AS org,
-             ${norm(Prisma.sql`coalesce(e.summary, '') || ' ' || e.description`)} AS d,
-             ${norm(Prisma.sql`concat_ws(' ', e.title, e.summary, e.description, v.name, c.name, vc.name, k.name, o.name)`)} AS doc
+             coalesce(e."searchText", ${norm(Prisma.sql`coalesce(e.summary, '') || ' ' || e.description`)}) AS d,
+             ${norm(Prisma.sql`c.name`)} AS cn,
+             ${norm(Prisma.sql`vc.name`)} AS vcn,
+             ${norm(Prisma.sql`k.name`)} AS kn
         FROM "Event" e
         JOIN "Organization" o ON o.id = e."organizationId"
         JOIN "EventCategory" k ON k.id = e."categoryId"
@@ -69,6 +80,7 @@ function rankingQuery(text: string, opts: RankOptions = {}): Prisma.Sql {
         LEFT JOIN "City" c ON c.id = e."cityId"
         LEFT JOIN "City" vc ON vc.id = v."cityId"
        WHERE ${PUBLIC(now)} ${city} ${categoryFilter} ${dateFilter} ${priceFilter}
+      ) parts
     )
     SELECT id, score::int AS score, "startsAt" FROM (
       SELECT id, "startsAt", "categoryId", (${all}) AS matched,

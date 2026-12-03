@@ -499,6 +499,9 @@ model Event {
   coverImageUrl              String?
   /// Mapa do evento (imagem enviada pelo organizador), exibido na página pública.
   mapImageUrl                String?
+  /// Resumo + descrição já normalizados para a busca (search-ranking.ts). Mantido pelo
+  /// trigger "Event_search_text" (migração 20261203120000_event_search_text); fora do client.
+  searchText                 String?         @ignore
   locationType               LocationType    @default(VENUE)
   venueId                    String?
   onlineUrl                  String?

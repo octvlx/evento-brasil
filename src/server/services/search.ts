@@ -60,9 +60,9 @@ export async function suggestSearch(db: Db, rawInput: unknown, now = new Date())
   // "Rock em São" → termo + início de cidade.
   const partial = splitPartialLocation(raw);
   if (partial?.text) {
-    const withEvents = await citiesWithMatchingEvents(db, partial.text, { now });
+    const [withEvents, externalMatches] = await Promise.all([citiesWithMatchingEvents(db, partial.text, { now }), suggestExternalEvents(db, partial.text, { take: 50 }, now)]);
     // Eventos externos publicados também valem para a combinação "termo em cidade".
-    for (const e of await suggestExternalEvents(db, partial.text, { take: 50 }, now)) if (e.cityId) withEvents.add(e.cityId);
+    for (const e of externalMatches) if (e.cityId) withEvents.add(e.cityId);
     const combos = byPrefix(partial.partialCity)
       .filter(([, c]) => withEvents.has(c.id))
       .slice(0, MAX_PER_GROUP)
@@ -81,7 +81,14 @@ export async function suggestSearch(db: Db, rawInput: unknown, now = new Date())
 
   if (text) {
     const category = matchCategory(text, categories);
-    const ranked = (await rankPublicEvents(db, text, { citySlug: interp.city?.slug, categoryId: category?.id, now, limit: MAX_PER_GROUP })).map((r) => r.id);
+    // As três buscas são independentes: em paralelo (antes, em sequência a cada tecla).
+    // Externos vêm com o máximo do grupo e são cortados ao espaço que sobrar abaixo.
+    const [rankedRows, externalCandidates, venues] = await Promise.all([
+      rankPublicEvents(db, text, { citySlug: interp.city?.slug, categoryId: category?.id, now, limit: MAX_PER_GROUP }),
+      suggestExternalEvents(db, text, { cityId: interp.city?.id, take: MAX_PER_GROUP }, now),
+      publicVenuesMatching(db, text, MAX_PER_GROUP, now),
+    ]);
+    const ranked = rankedRows.map((r) => r.id);
     if (ranked.length) {
       const rows = await db.event.findMany({
         where: { id: { in: ranked } },
@@ -99,7 +106,7 @@ export async function suggestSearch(db: Db, rawInput: unknown, now = new Date())
     // Eventos externos publicados: entram depois dos vendidos aqui, marcados como externos.
     const room = MAX_PER_GROUP - (groups.find((g) => g.kind === "event")?.items.length ?? 0);
     if (room > 0) {
-      const external = await suggestExternalEvents(db, text, { cityId: interp.city?.id, take: room }, now);
+      const external = externalCandidates.slice(0, room);
       const items = external.map((e): Suggestion => ({
         kind: "event",
         label: e.title,
@@ -112,7 +119,6 @@ export async function suggestSearch(db: Db, rawInput: unknown, now = new Date())
         else groups.push({ kind: "event", title: "Eventos", items });
       }
     }
-    const venues = await publicVenuesMatching(db, text, MAX_PER_GROUP, now);
     if (venues.length) groups.push({ kind: "venue", title: "Locais", items: venues.map((v): Suggestion => ({ kind: "venue", label: v.name, detail: cityLabel({ name: v.city, state: v.state }), q: v.name })) });
     const cat = categories.filter((c) => matchCategory(text, [c]) || normalizeSearchText(c.name).startsWith(normalizeSearchText(text))).slice(0, 2);
     if (cat.length) groups.push({ kind: "category", title: "Categorias", items: cat.map((c): Suggestion => ({ kind: "category", label: c.name, q: c.name })) });
