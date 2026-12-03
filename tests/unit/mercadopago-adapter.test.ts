@@ -429,7 +429,7 @@ describe("Mercado Pago Checkout Pro adapter", () => {
       valid: true,
       providerPaymentId: "987",
       providerAccountId: "12345",
-      externalEventId: "77",
+      externalEventId: "987:77",
     });
   });
 

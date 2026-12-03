@@ -648,7 +648,10 @@ export class MercadoPagoAdapter implements PaymentProviderAdapter {
     const isPayment = payload.type === "payment" || eventType.startsWith("payment.");
     return {
       valid: true,
-      externalEventId: String(payload.id ?? `${dataId}:${timestamp}`),
+      // A assinatura cobre data.id, x-request-id e ts, não o corpo: a chave de duplicidade
+      // começa pelo data.id assinado, então um corpo alterado num reenvio só consegue
+      // reconsultar o mesmo pagamento (processamento idempotente), nunca outro.
+      externalEventId: `${dataId.toLowerCase()}:${payload.id ?? timestamp}`,
       eventType,
       providerPaymentId: isPayment ? dataId : null,
       providerAccountId: String(payload.user_id),

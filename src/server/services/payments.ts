@@ -185,16 +185,17 @@ export async function syncPaymentFromProvider(
   providerPaymentId: string,
   providerAccountId?: string,
 ) {
-  const payment = providerAccountId
-    ? null
-    : await db.payment.findFirst({
-        where: { provider: adapter.id, providerPaymentId },
-        select: { order: { select: { organizationId: true } } },
-      });
-  const snapshot = await adapter.getPayment(providerPaymentId, {
-    organizationId: payment?.order.organizationId,
-    providerAccountId,
+  // Pagamento já conhecido: a conta é a da organização do pedido. A conta informada pelo
+  // webhook (user_id) vem do corpo, que a assinatura do provedor não cobre; só é usada
+  // quando ainda não há pagamento local com este id (ex.: Checkout Pro recém-aprovado).
+  const payment = await db.payment.findFirst({
+    where: { provider: adapter.id, providerPaymentId },
+    select: { order: { select: { organizationId: true } } },
   });
+  const snapshot = await adapter.getPayment(
+    providerPaymentId,
+    payment ? { organizationId: payment.order.organizationId } : { providerAccountId },
+  );
   const outcome = await applyPaymentSnapshot(db, adapter, snapshot);
   await recordProviderRelease(db, adapter, snapshot);
   return outcome;
