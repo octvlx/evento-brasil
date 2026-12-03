@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { parseDynamicQrPayload, parseQrPayload, parseWalletQrPayload, qrStepFresh, verifyDynamicQrSignature } from "@/lib/qr-payload";
 import type { CheckinResult } from "@/generated/prisma/browser";
 import type { CheckinResponse, OfflinePackage, OfflineSyncItem } from "@/server/services/checkin";
-import { checkInAction, checkinCountersAction, offlinePackageAction, syncOfflineAction } from "./actions";
+import { checkInAction, checkinCountersAction, offlinePackageAction, offlinePackagePageAction, syncOfflineAction } from "./actions";
 import { CAMERA_MESSAGES, cameraPrecheck, cameraProblemOf } from "./camera-errors";
 import { forgetOfflineEvent, offlineStore, prepareOfflineShell, queuedBy, tokenHash, withQueueLock, type QueuedEntry } from "./offline-store";
 
@@ -267,13 +267,27 @@ export function Scanner({ eventId, userId, initialCounters }: { eventId: string;
         if (!(await lostAccess(r))) setOfflineMsg(r.error);
         return;
       }
-      await offlineStore.setPackage(eventId, r.data);
+      // Evento grande vem em páginas; só a lista completa substitui a guardada.
+      const { nextCursor, ...header } = r.data;
+      const tickets = [...header.tickets];
+      for (let cursor = nextCursor; cursor; ) {
+        setOfflineMsg(`Baixando a lista: ${tickets.length} ingressos até agora…`);
+        const page = await offlinePackagePageAction(eventId, cursor);
+        if (!page.ok) {
+          if (!(await lostAccess(page))) setOfflineMsg(`${page.error} A lista anterior continua no aparelho.`);
+          return;
+        }
+        tickets.push(...page.data.tickets);
+        cursor = page.data.nextCursor;
+      }
+      const full: OfflinePackage = { ...header, tickets };
+      await offlineStore.setPackage(eventId, full);
       // Lista nova: o que já entrou vem marcado nela; zera só o "usado neste aparelho".
       await offlineStore.setUsed(eventId, new Set());
-      setPkg(r.data);
+      setPkg(full);
       const shell = await prepareOfflineShell();
       setOfflineMsg(
-        `Lista baixada: ${r.data.tickets.length} ingressos. Se a internet cair, o leitor continua validando com ela${shell ? " e pode ser aberto de novo sem internet neste aparelho" : ""}.`,
+        `Lista baixada: ${full.tickets.length} ingressos. Se a internet cair, o leitor continua validando com ela${shell ? " e pode ser aberto de novo sem internet neste aparelho" : ""}.`,
       );
     } catch (e) {
       setOfflineMsg(isNetworkError(e) ? "Sem internet: baixe a lista quando estiver conectado." : "Não foi possível baixar a lista.");

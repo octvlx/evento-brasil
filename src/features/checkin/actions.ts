@@ -5,7 +5,19 @@ import { db } from "@/server/db";
 import { requireUser } from "@/server/auth/current";
 import { toActionResult, type ActionResult } from "@/server/errors";
 import { rateLimit } from "@/server/rate-limit";
-import { checkInTicket, checkinCounters, checkinOfflinePackage, setCheckinOpening, syncOfflineCheckins, type CheckinResponse, type OfflineEntry, type OfflinePackage, type OfflineSyncItem } from "@/server/services/checkin";
+import {
+  checkInTicket,
+  checkinCounters,
+  checkinOfflinePackage,
+  checkinOfflinePackagePage,
+  setCheckinOpening,
+  syncOfflineCheckins,
+  type CheckinResponse,
+  type OfflineEntry,
+  type OfflinePackagePage,
+  type OfflinePackageStart,
+  type OfflineSyncItem,
+} from "@/server/services/checkin";
 
 export async function checkInAction(eventId: string, payload: string): Promise<ActionResult<CheckinResponse>> {
   const user = await requireUser(`/check-in/${eventId}`);
@@ -28,12 +40,21 @@ export async function checkinCountersAction(eventId: string): Promise<ActionResu
   });
 }
 
-/** Lista para validar sem internet (hashes dos QR do evento). */
-export async function offlinePackageAction(eventId: string): Promise<ActionResult<OfflinePackage>> {
+/** Lista para validar sem internet (hashes dos QR do evento): cabeçalho e primeira página. */
+export async function offlinePackageAction(eventId: string): Promise<ActionResult<OfflinePackageStart>> {
   const user = await requireUser(`/check-in/${eventId}`);
   return toActionResult(async () => {
     await rateLimit(`checkin-offline-pkg:${user.id}`, 30, 60 * 60_000);
     return checkinOfflinePackage(db, user, eventId);
+  });
+}
+
+/** Páginas seguintes da lista offline. Limite próprio: um evento grande tem dezenas de páginas. */
+export async function offlinePackagePageAction(eventId: string, cursor: string): Promise<ActionResult<OfflinePackagePage>> {
+  const user = await requireUser(`/check-in/${eventId}`);
+  return toActionResult(async () => {
+    await rateLimit(`checkin-offline-page:${user.id}`, 1000, 60 * 60_000);
+    return checkinOfflinePackagePage(db, user, eventId, cursor);
   });
 }
 

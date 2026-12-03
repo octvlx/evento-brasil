@@ -354,6 +354,13 @@ export async function checkInTicket(
 
 /** Validade da lista baixada: depois disso o aparelho não valida offline (precisa baixar de novo). */
 export const OFFLINE_PACKAGE_TTL_MS = 12 * 3600_000;
+/**
+ * Ingressos por página da lista offline (~330 bytes cada no JSON: ~650 KB por página).
+ * A resposta inteira de um evento grande passava do limite de 4,5 MB das Functions da
+ * Vercel a partir de ~13 mil ingressos; o leitor baixa as páginas e só guarda a lista
+ * completa.
+ */
+export const OFFLINE_PAGE_SIZE = 2000;
 /** Leituras por sincronização. */
 export const OFFLINE_SYNC_MAX = 500;
 /** Hora informada pelo aparelho: aceita até 24 h no passado; fora disso vale a hora do servidor. */
@@ -378,16 +385,30 @@ export interface OfflinePackage {
    * `h`: hash do token fixo (identifica o ingresso na lista e no "já liberado" do aparelho).
    * `k`: chave PÚBLICA do QR dinâmico (confere a assinatura; não permite gerar QR).
    */
-  tickets: { h: string; k?: { x: string; y: string }; code: string; status: "VALID" | "CHECKED_IN" | "REVOKED"; holderName: string | null; ticketTypeName: string; ticketKind: TicketKind; sim?: boolean }[];
+  tickets: OfflineTicket[];
 }
 
-/**
- * Lista para validar sem internet: só o hash do token de cada ingresso do evento (o QR
- * não pode ser recriado a partir dela), a situação no momento do download e o que a
- * portaria já vê online (titular e tipo). Mesmas permissões do leitor.
- */
-export async function checkinOfflinePackage(db: Db, actor: Actor, eventId: string, now = new Date()): Promise<OfflinePackage> {
-  await resolveCheckinAccess(db, actor, eventId);
+export interface OfflineTicket {
+  h: string;
+  k?: { x: string; y: string };
+  code: string;
+  status: "VALID" | "CHECKED_IN" | "REVOKED";
+  holderName: string | null;
+  ticketTypeName: string;
+  ticketKind: TicketKind;
+  sim?: boolean;
+}
+
+/** Primeira página: cabeçalho da lista + ingressos; `nextCursor` pede a próxima página. */
+export type OfflinePackageStart = OfflinePackage & { nextCursor: string | null };
+
+export interface OfflinePackagePage {
+  tickets: OfflineTicket[];
+  nextCursor: string | null;
+}
+
+/** Evento com portaria aberta (ou abrindo dentro da validade da lista): senão, não há lista. */
+async function offlineEventOpensAt(db: Db, eventId: string, now: Date): Promise<Date> {
   const event = await db.event.findUnique({ where: { id: eventId }, select: { status: true, startsAt: true, endsAt: true, checkinOpensMinutesBefore: true, timezone: true } });
   // A lista pode ser baixada antes da abertura (preparação dos aparelhos), desde que a
   // portaria abra dentro da validade dela; o aparelho só libera a partir da abertura.
@@ -397,27 +418,21 @@ export async function checkinOfflinePackage(db: Db, actor: Actor, eventId: strin
     const when = event && opensAt && checkinNotYetOpen(event, now) ? ` A portaria abre ${formatDateTimeShort(opensAt, event.timezone)}; baixe a lista nas 12 horas anteriores.` : "";
     throw new AppError("INVALID_STATE", `O check-in deste evento não está aberto: não há lista para baixar.${when}`);
   }
+  return opensAt!;
+}
+
+/** Uma página de ingressos do evento, em ordem de id; `cursor` = último id da página anterior. */
+async function offlineTicketPage(db: Db, eventId: string, cursor: string | null, size: number): Promise<OfflinePackagePage> {
   const rows = await db.issuedTicket.findMany({
-    where: { eventId },
-    select: { code: true, tokenVersion: true, validationTokenHash: true, status: true, holderName: true, ticketType: { select: { name: true, kind: true } }, order: { select: { isSimulated: true } } },
+    where: { eventId, ...(cursor ? { id: { gt: cursor } } : {}) },
+    orderBy: { id: "asc" },
+    take: size + 1,
+    select: { id: true, code: true, tokenVersion: true, validationTokenHash: true, status: true, holderName: true, ticketType: { select: { name: true, kind: true } }, order: { select: { isSimulated: true } } },
   });
-  const validUntil = new Date(now.getTime() + OFFLINE_PACKAGE_TTL_MS);
-  // Quem baixou e quando: na sincronização, a hora informada pelo aparelho só vale se
-  // cair na validade de uma lista que esta pessoa baixou (sem lista não há leitura offline).
-  await audit(db, {
-    actorUserId: actor.id,
-    action: OFFLINE_PACKAGE_AUDIT,
-    entityType: "Event",
-    entityId: eventId,
-    metadata: { generatedAt: now.toISOString(), validUntil: validUntil.toISOString(), tickets: rows.length },
-  });
+  const page = rows.slice(0, size);
   return {
-    eventId,
-    generatedAt: now.toISOString(),
-    validUntil: validUntil.toISOString(),
-    opensAt: opensAt!.toISOString(),
-    staticAccepted: staticQrAccepted(),
-    tickets: rows.map((t) => ({
+    nextCursor: rows.length > size ? page[page.length - 1].id : null,
+    tickets: page.map((t) => ({
       h: t.validationTokenHash,
       // Só ingressos que ainda podem entrar precisam da chave (os demais são recusados pela situação).
       ...(t.status === "VALID" ? { k: ticketPublicKey(t) } : {}),
@@ -429,6 +444,50 @@ export async function checkinOfflinePackage(db: Db, actor: Actor, eventId: strin
       ...(t.order.isSimulated ? { sim: true } : {}),
     })),
   };
+}
+
+/**
+ * Lista para validar sem internet: só o hash do token de cada ingresso do evento (o QR
+ * não pode ser recriado a partir dela), a situação no momento do download e o que a
+ * portaria já vê online (titular e tipo). Mesmas permissões do leitor. Devolve a primeira
+ * página (OFFLINE_PAGE_SIZE ingressos); o resto vem por `checkinOfflinePackagePage`.
+ */
+export async function checkinOfflinePackage(db: Db, actor: Actor, eventId: string, now = new Date(), pageSize = OFFLINE_PAGE_SIZE): Promise<OfflinePackageStart> {
+  await resolveCheckinAccess(db, actor, eventId);
+  const opensAt = await offlineEventOpensAt(db, eventId, now);
+  const [first, total] = await Promise.all([offlineTicketPage(db, eventId, null, pageSize), db.issuedTicket.count({ where: { eventId } })]);
+  const validUntil = new Date(now.getTime() + OFFLINE_PACKAGE_TTL_MS);
+  // Quem baixou e quando: na sincronização, a hora informada pelo aparelho só vale se
+  // cair na validade de uma lista que esta pessoa baixou (sem lista não há leitura offline).
+  // Uma vez por download (as páginas seguintes não registram).
+  await audit(db, {
+    actorUserId: actor.id,
+    action: OFFLINE_PACKAGE_AUDIT,
+    entityType: "Event",
+    entityId: eventId,
+    metadata: { generatedAt: now.toISOString(), validUntil: validUntil.toISOString(), tickets: total },
+  });
+  return {
+    eventId,
+    generatedAt: now.toISOString(),
+    validUntil: validUntil.toISOString(),
+    opensAt: opensAt.toISOString(),
+    staticAccepted: staticQrAccepted(),
+    tickets: first.tickets,
+    nextCursor: first.nextCursor,
+  };
+}
+
+/**
+ * Páginas seguintes da lista offline (`cursor` = `nextCursor` da anterior). Mesmas
+ * permissões e mesma janela da primeira página. Ingresso emitido ou alterado durante o
+ * download é tratado como depois dele: a sincronização decide no servidor.
+ */
+export async function checkinOfflinePackagePage(db: Db, actor: Actor, eventId: string, cursor: unknown, now = new Date(), pageSize = OFFLINE_PAGE_SIZE): Promise<OfflinePackagePage> {
+  if (typeof cursor !== "string" || !cursor || cursor.length > 64) throw new AppError("VALIDATION", "Página da lista inválida.");
+  await resolveCheckinAccess(db, actor, eventId);
+  await offlineEventOpensAt(db, eventId, now);
+  return offlineTicketPage(db, eventId, cursor, pageSize);
 }
 
 export interface OfflineEntry {
