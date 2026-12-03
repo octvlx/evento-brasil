@@ -2,8 +2,8 @@
 // transferência de ingresso vencidos, encerra eventos finalizados, registra a
 // liberação da cota de meia-entrada (L7c), enfileira o lembrete dos eventos das
 // próximas 24 h, reconcilia pagamentos/reembolsos com o
-// provedor e verifica os invariantes financeiros e, no máximo uma vez por hora,
-// expurga dados pessoais vencidos (prazos provisórios em src/server/retention.ts).
+// provedor e, no máximo uma vez por hora, verifica os invariantes financeiros (que varrem
+// as tabelas financeiras inteiras) e expurga dados pessoais vencidos (prazos provisórios em src/server/retention.ts).
 // Por último verifica a saúde operacional e os alertas de segurança (ops-health.ts,
 // security-alerts.ts) e enfileira os avisos antes do envio de e-mails, para o alerta
 // sair na mesma passada.
@@ -23,7 +23,7 @@ import { expireStaleOrders } from "@/server/services/orders";
 import { financeLog } from "@/server/services/finance-log";
 import { logEvent } from "@/server/log";
 import { operationalHealth, raiseOperationalAlerts } from "@/server/services/ops-health";
-import { checkFinancialInvariants, reconcilePayments } from "@/server/services/reconciliation";
+import { reconcilePayments, runFinancialInvariantsIfDue } from "@/server/services/reconciliation";
 import { raiseSecurityAlerts, securityAlerts } from "@/server/services/security-alerts";
 import { runRetentionPurgeIfDue } from "@/server/services/retention-purge";
 import { enqueueEventReminders } from "@/server/services/event-reminders";
@@ -55,8 +55,11 @@ export async function POST(req: Request) {
   // Falha de um pagamento não reprova o cron: vai para o log financeiro e, se persistir,
   // para o alerta RECONCILIATION_FAILING (ops-health). Só a etapa quebrada inteira é 500.
   const reconciliation = await step("reconcilePayments", () => reconcilePayments(db, getPaymentAdapter()));
-  const violations = (await step("checkFinancialInvariants", () => checkFinancialInvariants(db))) ?? [];
-  if (violations.length) {
+  // De hora em hora (A4 da auditoria de desempenho); entre uma e outra vale o último
+  // resultado, para o alerta de invariante violado não fechar sozinho.
+  const invariants = await step("checkFinancialInvariants", () => runFinancialInvariantsIfDue(db));
+  const violations = invariants?.violations ?? [];
+  if (invariants?.ran && violations.length) {
     // Incidente: nunca corrigir automaticamente — registrar para análise humana.
     logEvent("error", "financeiro", "invariant_violations", { violations });
   }
@@ -91,7 +94,8 @@ export async function POST(req: Request) {
       reconciliation: reconciliation && { ...reconciliation, errors: reconciliation.errors.length },
       retention,
       externalSync,
-      invariantViolations: violations.map((v) => ({ code: v.code, count: v.ids.length })),
+      invariantViolations: violations.map((v) => ({ code: v.code, count: v.count })),
+      invariantsCheckedAt: invariants?.checkedAt?.toISOString() ?? null,
       alerts: health && { problems: health.checks.map((c) => ({ code: c.code, severity: c.severity, count: c.count })), emailsQueued: health.queued },
       securityAlerts: security && { codes: security.codes, emailsQueued: security.queued },
       failedSteps: failed,
