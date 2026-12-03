@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { parseDynamicQrPayload, parseQrPayload, parseWalletQrPayload, qrStepFresh, verifyDynamicQrSignature } from "@/lib/qr-payload";
 import type { CheckinResult } from "@/generated/prisma/browser";
 import type { CheckinResponse, OfflinePackage, OfflineSyncItem } from "@/server/services/checkin";
-import { checkInAction, offlinePackageAction, syncOfflineAction } from "./actions";
+import { checkInAction, checkinCountersAction, offlinePackageAction, syncOfflineAction } from "./actions";
 import { CAMERA_MESSAGES, cameraPrecheck, cameraProblemOf } from "./camera-errors";
 import { forgetOfflineEvent, offlineStore, prepareOfflineShell, queuedBy, tokenHash, withQueueLock, type QueuedEntry } from "./offline-store";
 
@@ -33,6 +33,9 @@ const OFFLINE_MESSAGES: Record<CheckinResult, string> = {
 };
 
 type Shown = CheckinResponse & { offline?: boolean };
+
+/** Intervalo da atualização dos contadores de entrada (as leituras não recontam o evento). */
+const COUNTERS_REFRESH_MS = 15_000;
 
 /** Meia-entrada admitida (ou já utilizada): a portaria precisa conferir o documento comprobatório. */
 function needsHalfPriceDocument(r: CheckinResponse) {
@@ -230,6 +233,21 @@ export function Scanner({ eventId, userId, initialCounters }: { eventId: string;
     };
   }, [eventId, sync]);
 
+  // Contadores do evento (todas as portarias): a cada 15 s, com a tela visível e internet.
+  useEffect(() => {
+    const refreshCounters = async () => {
+      if (document.visibilityState !== "visible" || !navigator.onLine) return;
+      try {
+        const r = await checkinCountersAction(eventId);
+        if (r.ok) setCounters(r.data);
+      } catch {
+        // Sem resposta: mantém os números atuais até a próxima tentativa.
+      }
+    };
+    const timer = window.setInterval(() => void refreshCounters(), COUNTERS_REFRESH_MS);
+    return () => window.clearInterval(timer);
+  }, [eventId]);
+
   // Conexão de volta: envia a fila.
   useEffect(() => {
     const up = () => {
@@ -345,7 +363,10 @@ export function Scanner({ eventId, userId, initialCounters }: { eventId: string;
         const r = await checkInAction(eventId, payload);
         setUnreachable(false);
         if (r.ok) {
-          setCounters(r.data.counters);
+          // A resposta não traz os contadores (o servidor não reconta o evento a cada leitura):
+          // a entrada liberada conta aqui na hora, e o total vem da atualização periódica.
+          if (r.data.counters) setCounters(r.data.counters);
+          else if (r.data.result === "ADMITTED") setCounters((c) => ({ ...c, admitted: c.admitted + 1 }));
           display(r.data);
           // Liberado online: marca neste aparelho, para a lista offline já saber.
           if (r.data.result === "ADMITTED" && storeOk && pkg) {
