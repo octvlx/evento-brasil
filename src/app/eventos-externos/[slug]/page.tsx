@@ -8,6 +8,9 @@ import { buttonVariants } from "@/components/ui/button";
 import { Badge, Skeleton } from "@/components/ui/primitives";
 import { ExternalViewBeacon } from "@/features/external/view-beacon";
 import { EventCover } from "@/components/site/event-cover";
+
+// Cartaz na largura do artigo (max-w-3xl menos o respiro lateral).
+const COVER_SIZES = "(min-width: 768px) 720px, 100vw";
 import { BRAND } from "@/lib/brand";
 import { formatDateLong, formatDateShort, formatTime, timezoneLabel } from "@/lib/datetime";
 import { formatBRL } from "@/lib/money";
@@ -101,7 +104,7 @@ async function Content({ params }: { params: PageProps<"/eventos-externos/[slug]
           // inteiro, sem corte e sem texto por cima (o nome do evento costuma estar na arte):
           // selos e título ficam na faixa abaixo.
           <div className="relative aspect-square sm:aspect-[2/1]">
-            <EventCover src={e.coverImageUrl} alt={`Capa de ${e.title}`} priority fit="poster" />
+            <EventCover src={e.coverImageUrl} alt={`Capa de ${e.title}`} priority fit="poster" sizes={COVER_SIZES} />
           </div>
         ) : (
           <div className="bg-dots pointer-events-none absolute inset-0" aria-hidden />

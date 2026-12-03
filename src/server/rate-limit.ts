@@ -39,6 +39,32 @@ export async function rateLimit(key: string, limit: number, windowMs: number, cl
   if ((await hit(client, key, windowMs)) > limit) throw limited();
 }
 
+/**
+ * Limitador em memória, por instância, para rotas públicas só de leitura chamadas a cada
+ * tecla ou abertura (sugestões da busca, visualização de evento externo). Não grava no
+ * banco: o limitador do Postgres custava uma escrita por requisição (M4 da auditoria de
+ * desempenho). Cada instância conta à parte, então o teto real é o limite × instâncias:
+ * serve para conter abuso grosseiro, não para nada que precise valer entre instâncias
+ * (login, cupom, check-in, cadastro continuam no banco). A barreira por IP de verdade é
+ * a regra de limite no firewall da Vercel.
+ */
+const memoryBuckets = new Map<string, { count: number; resetAt: number }>();
+const MEMORY_BUCKETS_MAX = 50_000;
+
+export function memoryRateLimit(key: string, limit: number, windowMs: number, nowMs = Date.now()) {
+  const bucket = memoryBuckets.get(key);
+  if (!bucket || bucket.resetAt <= nowMs) {
+    if (memoryBuckets.size >= MEMORY_BUCKETS_MAX) {
+      // Muitas chaves: descarta as vencidas; se nenhuma venceu, recomeça do zero (só abre o teto).
+      for (const [k, b] of memoryBuckets) if (b.resetAt <= nowMs) memoryBuckets.delete(k);
+      if (memoryBuckets.size >= MEMORY_BUCKETS_MAX) memoryBuckets.clear();
+    }
+    memoryBuckets.set(key, { count: 1, resetAt: nowMs + windowMs });
+    return;
+  }
+  if (++bucket.count > limit) throw limited();
+}
+
 /** Para logins: só falhas contam; sucesso zera o contador. */
 export const failureLimiter = {
   async assert(key: string, limit: number, _windowMs: number, client: Db = defaultDb) {

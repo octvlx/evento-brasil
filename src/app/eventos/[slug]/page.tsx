@@ -7,6 +7,9 @@ import { Accessibility, BadgeCheck, CalendarDays, CalendarPlus, ChevronRight, Cl
 import { Badge, Card, Skeleton } from "@/components/ui/primitives";
 import { buttonVariants } from "@/components/ui/button";
 import { EventCover } from "@/components/site/event-cover";
+
+// Capa na largura do artigo (max-w-7xl menos o respiro lateral): srcset no tamanho da tela.
+const COVER_SIZES = "(min-width: 1280px) 1232px, 100vw";
 import { cookies } from "next/headers";
 import { TransferRules } from "@/features/transfers/transfer-controls";
 import { normalizeTransferPolicy } from "@/lib/transfer-policy";
@@ -169,7 +172,7 @@ async function EventContent({ params }: { params: Promise<{ slug: string }> }) {
         </ol>
       </nav>
       <div className="relative aspect-[16/9] overflow-hidden rounded-3xl sm:aspect-[21/9]">
-        <EventCover src={event.coverImageUrl} alt={`Imagem do evento ${event.title}`} priority />
+        <EventCover src={event.coverImageUrl} alt={`Imagem do evento ${event.title}`} priority sizes={COVER_SIZES} />
         <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent" />
         <div className="absolute bottom-0 p-5 text-white sm:p-8">
           <div className="mb-3 flex flex-wrap gap-2">

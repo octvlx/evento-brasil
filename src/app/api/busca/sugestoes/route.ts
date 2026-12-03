@@ -1,7 +1,7 @@
 import { clientIp } from "@/server/client-ip";
 import { db } from "@/server/db";
 import { AppError } from "@/server/errors";
-import { rateLimit } from "@/server/rate-limit";
+import { memoryRateLimit } from "@/server/rate-limit";
 import { suggestSearch } from "@/server/services/search";
 
 // Sugestões da busca pública (header e home). Só lê: nunca cria cidade nem evento.
@@ -11,7 +11,8 @@ export async function GET(req: Request) {
   if (q.length > 200) return Response.json({ groups: [] }, { status: 400 });
   const client = (await clientIp()) ?? "local";
   try {
-    await rateLimit(`search-suggest:${client}`, 120, 60_000);
+    // Em memória: uma escrita no banco a cada tecla custava mais que a própria sugestão.
+    memoryRateLimit(`search-suggest:${client}`, 120, 60_000);
   } catch (err) {
     if (err instanceof AppError && err.code === "RATE_LIMITED") return Response.json({ groups: [], error: err.message }, { status: 429 });
     throw err;

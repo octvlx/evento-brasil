@@ -4,14 +4,24 @@ import { cn } from "@/lib/utils";
 /**
  * Capa do evento. As capas vêm do armazenamento de objetos (CDN próprio) ou do
  * gerador local de placeholders SVG em desenvolvimento. Com `sizes` (o pai deve
- * ser `relative` com proporção fixa), usa next/image com srcset responsivo; capa
- * de outro domínio vai sem otimização (sem abrir o otimizador para qualquer host).
+ * ser `relative` com proporção fixa), usa next/image com srcset responsivo: as capas
+ * do armazenamento (COVER_IMAGE_BASE, de next.config.ts) passam pelo otimizador; as de
+ * outro domínio vão sem otimização (sem abrir o otimizador para qualquer host).
  *
  * `fit="poster"`: para cartazes (quadrados ou verticais, com texto na arte, como os
  * eventos externos). A arte aparece inteira, sem corte, e o espaço que sobra é
  * preenchido pela própria imagem desfocada. Mesma URL nas duas camadas (um download só).
  * O pai precisa ser `relative` com tamanho definido.
  */
+const COVER_BASE = process.env.COVER_IMAGE_BASE ?? "";
+
+/** Absoluta e fora do armazenamento configurado: sem otimizador. SVG local também vai direto. */
+function skipOptimizer(url: string) {
+  if (url.endsWith(".svg")) return true;
+  if (!/^https?:\/\//i.test(url)) return false;
+  return !(COVER_BASE && url.startsWith(`${COVER_BASE}/`));
+}
+
 export function EventCover({
   src,
   alt,
@@ -43,7 +53,8 @@ export function EventCover({
         fill
         sizes={sizes}
         loading={priority ? "eager" : "lazy"}
-        unoptimized={/^https?:\/\//i.test(url)}
+        fetchPriority={priority ? "high" : "auto"}
+        unoptimized={skipOptimizer(url)}
         className={cn("object-cover", className)}
       />
     );
@@ -71,7 +82,9 @@ function CoverLayer({ url, alt, hidden, sizes, priority, className }: { url: str
         fill
         sizes={sizes}
         loading={priority ? "eager" : "lazy"}
-        unoptimized={/^https?:\/\//i.test(url)}
+        // Só a camada nítida disputa prioridade; a desfocada é a mesma URL.
+        fetchPriority={priority && !hidden ? "high" : "auto"}
+        unoptimized={skipOptimizer(url)}
         className={className}
       />
     );
