@@ -87,6 +87,23 @@ describe("Checkout Pro: confirmação com e sem webhook", () => {
     // Aviso repetido do provedor: nada muda.
     expect(await handlePaymentWebhook(db, a, { headers: new Headers(), rawBody: "{}", url: new URL("https://x.test") })).toEqual({ status: 200, body: "duplicate" });
     expect(await state(order.id)).toMatchObject({ tickets: 2, ledger: s.ledger });
+    expect(a.getPayment).toHaveBeenLastCalledWith("187330752002", { providerAccountId: "3809512448" });
+  });
+
+  it("pagamento já conhecido: a conta vem da organização do pedido, não do user_id (não assinado) do corpo", async () => {
+    const { order, payment } = await checkoutOrder();
+    const a = checkoutAdapter();
+    a.getPayment.mockResolvedValue(snapshot(payment.id, order.totalCents));
+    const notify = (externalEventId: string, providerAccountId: string) => {
+      a.verifyWebhook.mockResolvedValue({ valid: true, externalEventId, eventType: "payment.updated", providerPaymentId: "187330752002", providerAccountId, payload: {} });
+      return handlePaymentWebhook(db, a, { headers: new Headers(), rawBody: "{}", url: new URL("https://x.test") });
+    };
+    expect(await notify("187330752002:evt-1", "3809512448")).toEqual({ status: 200, body: "paid" });
+    // Reenvio com o corpo alterado (outro id e outra conta): reconsulta o mesmo pagamento
+    // pela conta da organização dona do pedido e não muda nada.
+    expect(await notify("187330752002:forjado", "999999")).toMatchObject({ status: 200 });
+    expect(a.getPayment).toHaveBeenLastCalledWith("187330752002", { organizationId: order.organizationId });
+    expect(await state(order.id)).toMatchObject({ tickets: 2 });
   });
 
   it("sem webhook: a reconciliação do pedido encontra o pagamento aprovado e emite os ingressos uma vez", async () => {
