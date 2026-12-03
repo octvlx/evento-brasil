@@ -9,6 +9,9 @@
 // (preço, disponibilidade e situação sempre conferidos no servidor na compra).
 //
 // Quem chama continua com `await connection()` antes: nada disto roda no build.
+//
+// Na suíte E2E isolada (E2E_ISOLATED=1) o cache fica desligado: os testes gravam direto no
+// banco e conferem a home em seguida, sem esperar a renovação.
 import "server-only";
 import { cacheLife } from "next/cache";
 import { db } from "../db";
@@ -16,63 +19,76 @@ import { eventsInCity, featuredEvents, featuredOrganizers, getPublicCity, listCa
 import { currentPlatformCommissionRule } from "./commission";
 import { featuredExternalEvents, listPublicExternalEvents } from "./external-events";
 
-export async function cachedFeaturedEvents(limit: number) {
+async function cachedFeaturedEventsRemote(limit: number) {
   "use cache: remote";
   cacheLife("minutes");
   return featuredEvents(db, limit);
 }
 
-export async function cachedFeaturedExternalEvents(limit: number) {
+async function cachedFeaturedExternalEventsRemote(limit: number) {
   "use cache: remote";
   cacheLife("minutes");
   return featuredExternalEvents(db, { limit });
 }
 
-export async function cachedEventsInCity(citySlug: string, limit: number) {
+async function cachedEventsInCityRemote(citySlug: string, limit: number) {
   "use cache: remote";
   cacheLife("minutes");
   return eventsInCity(db, citySlug, limit);
 }
 
-export async function cachedExternalEventsInCity(cityId: string, take: number) {
+async function cachedExternalEventsInCityRemote(cityId: string, take: number) {
   "use cache: remote";
   cacheLife("minutes");
   return listPublicExternalEvents(db, { cityId, take });
 }
 
-export async function cachedWeekendEvents(limit: number) {
+async function cachedWeekendEventsRemote(limit: number) {
   "use cache: remote";
   cacheLife("minutes");
   return weekendEvents(db, limit);
 }
 
-export async function cachedWeekendExternalEvents(take: number) {
+async function cachedWeekendExternalEventsRemote(take: number) {
   "use cache: remote";
   cacheLife("minutes");
   return listPublicExternalEvents(db, { date: "fim-de-semana", take });
 }
 
-export async function cachedPublicCity(slug: string) {
+async function cachedPublicCityRemote(slug: string) {
   "use cache: remote";
   cacheLife("minutes");
   return getPublicCity(db, slug);
 }
 
-export async function cachedFeaturedOrganizers() {
+async function cachedFeaturedOrganizersRemote() {
   "use cache: remote";
   cacheLife("minutes");
   return featuredOrganizers(db);
 }
 
-export async function cachedCategories() {
+async function cachedCategoriesRemote() {
   "use cache: remote";
   cacheLife("minutes");
   return listCategories(db);
 }
 
-/** Só para o texto da home: o preço cobrado usa a regra lida na hora (commission.ts). */
-export async function cachedPlatformCommissionRule() {
+async function cachedPlatformCommissionRuleRemote() {
   "use cache: remote";
   cacheLife("minutes");
   return currentPlatformCommissionRule(db);
 }
+
+const bypass = process.env.E2E_ISOLATED === "1";
+
+export const cachedFeaturedEvents = bypass ? (limit: number) => featuredEvents(db, limit) : cachedFeaturedEventsRemote;
+export const cachedFeaturedExternalEvents = bypass ? (limit: number) => featuredExternalEvents(db, { limit }) : cachedFeaturedExternalEventsRemote;
+export const cachedEventsInCity = bypass ? (citySlug: string, limit: number) => eventsInCity(db, citySlug, limit) : cachedEventsInCityRemote;
+export const cachedExternalEventsInCity = bypass ? (cityId: string, take: number) => listPublicExternalEvents(db, { cityId, take }) : cachedExternalEventsInCityRemote;
+export const cachedWeekendEvents = bypass ? (limit: number) => weekendEvents(db, limit) : cachedWeekendEventsRemote;
+export const cachedWeekendExternalEvents = bypass ? (take: number) => listPublicExternalEvents(db, { date: "fim-de-semana", take }) : cachedWeekendExternalEventsRemote;
+export const cachedPublicCity = bypass ? (slug: string) => getPublicCity(db, slug) : cachedPublicCityRemote;
+export const cachedFeaturedOrganizers = bypass ? () => featuredOrganizers(db) : cachedFeaturedOrganizersRemote;
+export const cachedCategories = bypass ? () => listCategories(db) : cachedCategoriesRemote;
+/** Só para o texto da home: o preço cobrado usa a regra lida na hora (commission.ts). */
+export const cachedPlatformCommissionRule = bypass ? () => currentPlatformCommissionRule(db) : cachedPlatformCommissionRuleRemote;
