@@ -181,10 +181,15 @@ export async function reserveFeeRecoveryCents(tx: Tx, organizationId: string, or
  * Quanto da comissão o split do Mercado Pago tira da conta da plataforma num estorno:
  * proporcional ao valor estornado sobre o total da cobrança ("dividido e subtraído da
  * conta do vendedor e da conta do Marketplace, sendo proporcional para as partes").
+ * Arredonda o ACUMULADO (estornos anteriores + este) e desconta o já atribuído: vários
+ * parciais somam exatamente o que um estorno único daria, e o estorno de tudo devolve a
+ * comissão inteira, sem sobra de centavo entre os parciais.
  */
-export function splitPlatformDebitCents(refundCents: number, payment: { amountCents: number; feeCents: number }) {
+export function splitPlatformDebitCents(refundCents: number, payment: { amountCents: number; feeCents: number; previouslyRefundedCents?: number }) {
   if (payment.amountCents <= 0) return 0;
-  return Math.round((refundCents * payment.feeCents) / payment.amountCents);
+  const before = payment.previouslyRefundedCents ?? 0;
+  const share = (cents: number) => Math.round((cents * payment.feeCents) / payment.amountCents);
+  return share(before + refundCents) - share(before);
 }
 
 /** Estorno integral. Se a comissão não é devolvida, o organizador arca com ela. */
@@ -198,7 +203,7 @@ export async function postReversal(
     returnCommission: boolean;
     retainedCents?: number;
     /** Cobrança com split (pagamento real): total e marketplace_fee efetivamente enviados. */
-    split?: { amountCents: number; feeCents: number };
+    split?: { amountCents: number; feeCents: number; previouslyRefundedCents?: number };
   },
 ) {
   const commissionOnly = order.commissionCents - order.serviceFeeCents;

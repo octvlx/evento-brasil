@@ -13,6 +13,24 @@ export async function resolveCommissionRule(client: Db | Tx, organizationId: str
   return (await resolveCommissionRules(client, [{ id: eventId, organizationId }], at)).get(eventId)!;
 }
 
+/**
+ * Regra para gravar num pedido, travada (FOR SHARE) até o fim da transação da compra.
+ * Correção ou exclusão de uma versão "sem uso" (lockUnusedRule, FOR UPDATE) espera a compra
+ * terminar e então a vê como usada; se a correção chegou antes, a compra espera e relê a
+ * regra já corrigida. Sem a trava, o pedido podia apontar para uma versão com valores
+ * diferentes dos que foram cobrados.
+ */
+export async function lockCommissionRuleForOrder(tx: Tx, organizationId: string, eventId: string, at = new Date()): Promise<CommissionRule> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const candidate = await resolveCommissionRule(tx, organizationId, eventId, at);
+    await tx.$queryRaw`SELECT id FROM "CommissionRule" WHERE id = ${candidate.id} FOR SHARE`;
+    // Releitura depois da trava: valores atuais e a mesma regra ainda vigente.
+    const current = await resolveCommissionRule(tx, organizationId, eventId, at);
+    if (current.id === candidate.id) return current;
+  }
+  throw new AppError("CONFLICT", "As taxas deste evento acabaram de mudar. Tente novamente.");
+}
+
 /** Mesma precedência do checkout, em uma consulta para toda a vitrine. */
 export async function resolveCommissionRules(client: Db | Tx, events: { id: string; organizationId: string }[], at = new Date()): Promise<Map<string, CommissionRule>> {
   if (!events.length) return new Map();

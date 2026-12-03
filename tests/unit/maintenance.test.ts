@@ -1,4 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+// Banco do proxy (prévia da equipe): quem ainda é admin ativo.
+const users: Record<string, { platformRole: string; status: string }> = {
+  admin1: { platformRole: "ADMIN", status: "ACTIVE" },
+  demoted: { platformRole: "USER", status: "ACTIVE" },
+  suspended: { platformRole: "ADMIN", status: "SUSPENDED" },
+};
+vi.mock("@/server/db", () => ({ db: { user: { findUnique: async ({ where }: { where: { id: string } }) => users[where.id] ?? null } } }));
 import { NextRequest } from "next/server";
 import {
   MAINTENANCE_PREVIEW_COOKIE,
@@ -93,16 +101,16 @@ describe("proxy", () => {
     process.env.MAINTENANCE_MODE = "true";
     try {
       const { proxy } = await import("@/proxy");
-      const page = proxy(new NextRequest("https://ticket24.com.br/eventos"));
+      const page = await proxy(new NextRequest("https://ticket24.com.br/eventos"));
       expect(page.status).toBe(503);
       expect(page.headers.get("retry-after")).toBe("1800");
       expect(await page.text()).toContain("Estamos em manutenção");
 
-      const api = proxy(new NextRequest("https://ticket24.com.br/api/orders", { method: "POST" }));
+      const api = await proxy(new NextRequest("https://ticket24.com.br/api/orders", { method: "POST" }));
       expect(api.status).toBe(503);
       expect(await api.json()).toMatchObject({ error: "MAINTENANCE" });
 
-      const webhook = proxy(new NextRequest("https://ticket24.com.br/api/webhooks/mercadopago", { method: "POST" }));
+      const webhook = await proxy(new NextRequest("https://ticket24.com.br/api/webhooks/mercadopago", { method: "POST" }));
       expect(webhook.headers.get("x-middleware-next")).toBe("1");
     } finally {
       delete process.env.MAINTENANCE_MODE;
@@ -115,13 +123,18 @@ describe("proxy", () => {
     process.env.AUTH_SECRET = "p".repeat(32);
     try {
       const { proxy } = await import("@/proxy");
-      const valid = signMaintenancePreview("admin1", new Date(Date.now() + 3_600_000), process.env.AUTH_SECRET);
+      const sign = (userId: string) => signMaintenancePreview(userId, new Date(Date.now() + 3_600_000), process.env.AUTH_SECRET!);
+      const valid = sign("admin1");
       const withCookie = (value: string, path = "/eventos") =>
         proxy(new NextRequest(`https://ticket24.com.br${path}`, { headers: { cookie: `${MAINTENANCE_PREVIEW_COOKIE}=${value}` } }));
 
-      expect(withCookie(valid).headers.get("x-middleware-next")).toBe("1");
-      expect(withCookie(valid, "/api/orders").headers.get("x-middleware-next")).toBe("1");
-      expect(withCookie(`${valid}x`).status).toBe(503);
+      expect((await withCookie(valid)).headers.get("x-middleware-next")).toBe("1");
+      expect((await withCookie(valid, "/api/orders")).headers.get("x-middleware-next")).toBe("1");
+      expect((await withCookie(`${valid}x`)).status).toBe(503);
+      // Cookie assinado, mas quem o recebeu deixou de ser admin, foi suspenso ou não existe mais.
+      expect((await withCookie(sign("demoted"))).status).toBe(503);
+      expect((await withCookie(sign("suspended"))).status).toBe(503);
+      expect((await withCookie(sign("apagado"))).status).toBe(503);
     } finally {
       delete process.env.MAINTENANCE_MODE;
       if (previousSecret === undefined) delete process.env.AUTH_SECRET;

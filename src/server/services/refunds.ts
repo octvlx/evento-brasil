@@ -1111,7 +1111,14 @@ export async function confirmRefundTx(tx: Tx, refundId: string, now = new Date()
     paymentId: refund.paymentId ?? undefined,
     returnCommission: commissionReturnedOnRefund(order.commissionRule, order.isSimulated),
     retainedCents: refund.retainedFeeCents,
-    split: splitPayment ? { amountCents: splitPayment.amountCents, feeCents: order.commissionCents + splitPayment.feeRecoveryCents } : undefined,
+    split: splitPayment
+      ? {
+          amountCents: splitPayment.amountCents,
+          feeCents: order.commissionCents + splitPayment.feeRecoveryCents,
+          // Estornos já concluídos desta cobrança: o arredondamento é sobre o acumulado.
+          previouslyRefundedCents: await committedRefundCents(tx, order.id, ["SUCCEEDED"], refundId),
+        }
+      : undefined,
   });
   await audit(tx, {
     organizationId: order.organizationId,

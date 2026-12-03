@@ -27,7 +27,7 @@ import { randomCode } from "../crypto";
 import { env } from "../env";
 import { rateLimit } from "../rate-limit";
 import { AppError, forbidden, invalidState, notFound } from "../errors";
-import { resolveCommissionRule } from "./commission";
+import { lockCommissionRuleForOrder } from "./commission";
 import { halfPriceEventInput, halfPriceSnapshot, loadHalfPriceStateTx } from "./half-price";
 import { postSale } from "./ledger";
 import { notifyOrderPaid } from "./notifications";
@@ -439,7 +439,7 @@ export async function createOrder(db: Db, actor: Actor, raw: CreateOrderInput, o
       const discounts = coupon ? couponDiscounts(coupon, [...merged.keys()].map((id) => byId.get(id)!), ticketTypes) : new Map<string, number>();
 
       // Preços SEMPRE do banco.
-      const rule = await resolveCommissionRule(tx, event.organizationId, event.id, now);
+      const rule = await lockCommissionRuleForOrder(tx, event.organizationId, event.id, now);
       const fees = computeFees(
         [...merged.values()].map((i) => ({
           ticketTypeId: i.ticketTypeId,
