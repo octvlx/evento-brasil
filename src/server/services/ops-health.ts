@@ -51,7 +51,7 @@ const minutesAgo = (now: Date, m: number) => new Date(now.getTime() - m * 60_000
 export async function operationalHealth(
   db: Db,
   now = new Date(),
-  invariantViolations: { code: string; ids: string[] }[] = [],
+  invariantViolations: { code: string; ids: string[]; count?: number }[] = [],
   reconciliationErrors: { kind: string; id: string; since?: Date }[] = [],
 ): Promise<HealthCheck[]> {
   const T = HEALTH_THRESHOLDS;
@@ -114,7 +114,7 @@ export async function operationalHealth(
     code: "INVARIANT_VIOLATION",
     severity: "critical",
     title: "Invariantes financeiros violados (razão, estoque ou reembolso inconsistentes)",
-    count: invariantViolations.reduce((s, v) => s + v.ids.length, 0),
+    count: invariantViolations.reduce((s, v) => s + (v.count ?? v.ids.length), 0),
     oldestAt: null,
     href: "/admin/pagamentos#verificacoes",
   });

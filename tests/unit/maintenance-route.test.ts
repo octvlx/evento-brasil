@@ -9,7 +9,7 @@ vi.mock("@/server/services/orders", () => ({ expireStaleOrders: async () => 0 })
 vi.mock("@/server/services/half-price", () => ({ recordHalfPriceReleases: async () => 0 }));
 vi.mock("@/server/services/event-reminders", () => ({ enqueueEventReminders: async () => ({ events: 0, queued: 0 }) }));
 vi.mock("@/server/services/transfers", () => ({ expireTicketTransfers: async () => 0 }));
-vi.mock("@/server/services/reconciliation", () => ({ reconcilePayments: mocks.reconcile, checkFinancialInvariants: async () => [] }));
+vi.mock("@/server/services/reconciliation", () => ({ reconcilePayments: mocks.reconcile, runFinancialInvariantsIfDue: async () => ({ ran: true, violations: [], checkedAt: null }) }));
 vi.mock("@/server/services/retention-purge", () => ({ runRetentionPurgeIfDue: async () => null }));
 vi.mock("@/server/services/external-events", () => ({ runExternalSyncIfDue: async () => ({}) }));
 vi.mock("@/server/tickets/wallet/passes", () => ({ syncWalletPasses: async () => ({ google: 0, apple: 0, pushes: 0, failed: 0, skipped: 0 }) }));

@@ -5,6 +5,7 @@
 // quando um webhook se perde ou o processo cai no meio de uma operação, e
 // detecta (sem corrigir em silêncio) qualquer inconsistência.
 import "server-only";
+import { Prisma } from "@/generated/prisma/client";
 import type { Db } from "../db";
 import { PaymentNotYetFoundError, type PaymentProviderAdapter } from "../payments/types";
 import { financeLog } from "./finance-log";
@@ -237,23 +238,32 @@ export interface InvariantViolation {
   ids: string[];
 }
 
+/** Teto de cada consulta e da verificação inteira: varrem as tabelas financeiras completas. */
+export const INVARIANT_STATEMENT_TIMEOUT_MS = 30_000;
+const INVARIANT_TX_TIMEOUT_MS = 120_000;
+
 /**
  * Verifica os invariantes financeiros no banco inteiro. Não corrige nada:
  * qualquer violação é um incidente para análise humana.
+ *
+ * As consultas varrem tabelas inteiras (razão, ingressos, pedidos, reembolsos): rodam uma
+ * de cada vez, numa única conexão, numa transação só de leitura com foto única do banco
+ * (REPEATABLE READ) e teto por consulta. Antes eram ~17 em paralelo, até 10 conexões
+ * do pool ao mesmo tempo, a cada minuto. O cron chama `runFinancialInvariantsIfDue`.
  */
 export async function checkFinancialInvariants(db: Db): Promise<InvariantViolation[]> {
-  const checks: [string, string, Promise<{ id: string }[]>][] = [
+  const checks: [string, string, Prisma.Sql][] = [
     [
       "LEDGER_UNBALANCED",
       "Transação do razão com débitos ≠ créditos",
-      db.$queryRaw`SELECT "idempotencyKey" AS id FROM "FinancialLedgerEntry"
+      Prisma.sql`SELECT "idempotencyKey" AS id FROM "FinancialLedgerEntry"
         GROUP BY "idempotencyKey"
         HAVING SUM(CASE WHEN direction = 'DEBIT' THEN "amountCents" ELSE -"amountCents" END) <> 0`,
     ],
     [
       "RESERVED_COUNTER_MISMATCH",
       "quantityReserved ≠ soma das reservas ativas",
-      db.$queryRaw`SELECT t.id FROM "TicketType" t
+      Prisma.sql`SELECT t.id FROM "TicketType" t
         LEFT JOIN (SELECT "ticketTypeId", SUM(quantity) AS q FROM "TicketInventoryReservation" WHERE status = 'ACTIVE' GROUP BY 1) r
           ON r."ticketTypeId" = t.id
         WHERE t."quantityReserved" <> COALESCE(r.q, 0)`,
@@ -261,20 +271,20 @@ export async function checkFinancialInvariants(db: Db): Promise<InvariantViolati
     [
       "SOLD_COUNTER_MISMATCH",
       "quantitySold ≠ ingressos emitidos",
-      db.$queryRaw`SELECT t.id FROM "TicketType" t
+      Prisma.sql`SELECT t.id FROM "TicketType" t
         LEFT JOIN (SELECT "ticketTypeId", COUNT(*) AS c FROM "IssuedTicket" GROUP BY 1) i ON i."ticketTypeId" = t.id
         WHERE t."quantitySold" <> COALESCE(i.c, 0)`,
     ],
     [
       "ACTIVE_RESERVATION_ON_CLOSED_ORDER",
       "Reserva ativa em pedido que não está aguardando pagamento",
-      db.$queryRaw`SELECT r.id FROM "TicketInventoryReservation" r JOIN "Order" o ON o.id = r."orderId"
+      Prisma.sql`SELECT r.id FROM "TicketInventoryReservation" r JOIN "Order" o ON o.id = r."orderId"
         WHERE r.status = 'ACTIVE' AND o.status <> 'PENDING_PAYMENT'`,
     ],
     [
       "PAID_ORDER_TICKET_COUNT",
       "Pedido pago com quantidade de ingressos diferente dos itens",
-      db.$queryRaw`SELECT o.id FROM "Order" o
+      Prisma.sql`SELECT o.id FROM "Order" o
         JOIN (SELECT "orderId", SUM(quantity) AS q FROM "OrderItem" GROUP BY 1) i ON i."orderId" = o.id
         LEFT JOIN (SELECT "orderId", COUNT(*) AS c FROM "IssuedTicket" GROUP BY 1) t ON t."orderId" = o.id
         WHERE o.status = 'PAID' AND COALESCE(t.c, 0) <> i.q`,
@@ -282,7 +292,7 @@ export async function checkFinancialInvariants(db: Db): Promise<InvariantViolati
     [
       "ORDER_TOTALS_MISMATCH",
       "Totais do pedido ≠ soma dos itens (preço, taxa de serviço ou comissão)",
-      db.$queryRaw`SELECT o.id FROM "Order" o
+      Prisma.sql`SELECT o.id FROM "Order" o
         JOIN (SELECT "orderId",
                 SUM(("unitPriceCents" + "serviceFeePerUnitCents") * quantity) AS total,
                 SUM("serviceFeePerUnitCents" * quantity) AS fee,
@@ -293,7 +303,7 @@ export async function checkFinancialInvariants(db: Db): Promise<InvariantViolati
     [
       "OVER_REFUND",
       "Reembolsos concluídos acima do valor do pedido",
-      db.$queryRaw`SELECT o.id FROM "Order" o
+      Prisma.sql`SELECT o.id FROM "Order" o
         JOIN (SELECT "orderId", SUM("amountCents") AS s FROM "Refund" WHERE status = 'SUCCEEDED' GROUP BY 1) r ON r."orderId" = o.id
         WHERE r.s > o."totalCents"`,
     ],
@@ -301,7 +311,7 @@ export async function checkFinancialInvariants(db: Db): Promise<InvariantViolati
       "NEGATIVE_CUSTOMER_FUNDS",
       "Pedido com mais estornado do que recebido no razão (reembolso e chargeback lançados juntos, por exemplo)",
       // Cada transação balanceia sozinha; este confere o saldo do pedido entre transações.
-      db.$queryRaw`SELECT "orderId" AS id FROM "FinancialLedgerEntry"
+      Prisma.sql`SELECT "orderId" AS id FROM "FinancialLedgerEntry"
         WHERE account = 'CUSTOMER_FUNDS' AND "orderId" IS NOT NULL
         GROUP BY "orderId"
         HAVING SUM(CASE WHEN direction = 'DEBIT' THEN "amountCents" ELSE -"amountCents" END) < 0`,
@@ -309,7 +319,7 @@ export async function checkFinancialInvariants(db: Db): Promise<InvariantViolati
     [
       "PAID_ORDER_WITHOUT_SALE_ENTRY",
       "Pedido pago sem lançamento de venda no razão",
-      db.$queryRaw`SELECT o.id FROM "Order" o
+      Prisma.sql`SELECT o.id FROM "Order" o
         WHERE o.status IN ('PAID', 'REFUND_PENDING', 'REFUNDED', 'DISPUTED') AND o."totalCents" > 0
           AND NOT EXISTS (SELECT 1 FROM "FinancialLedgerEntry" l WHERE l."idempotencyKey" = 'sale:' || o.id)`,
     ],
@@ -317,7 +327,7 @@ export async function checkFinancialInvariants(db: Db): Promise<InvariantViolati
       "REVOKED_TICKET_ON_PAID_ORDER",
       "Ingresso revogado em pedido ainda pago (sem reembolso/chargeback)",
       // Reembolso parcial revoga ingressos com o pedido pago: esses têm reembolso ligado.
-      db.$queryRaw`SELECT t.id FROM "IssuedTicket" t JOIN "Order" o ON o.id = t."orderId"
+      Prisma.sql`SELECT t.id FROM "IssuedTicket" t JOIN "Order" o ON o.id = t."orderId"
         JOIN "Event" e ON e.id = t."eventId"
         LEFT JOIN "Refund" r ON r.id = t."refundId"
         WHERE t.status = 'REVOKED' AND o.status = 'PAID' AND e.status <> 'CANCELLED'
@@ -326,7 +336,7 @@ export async function checkFinancialInvariants(db: Db): Promise<InvariantViolati
     [
       "PARTIAL_REFUND_AMOUNT_MISMATCH",
       "Reembolso parcial com valor diferente dos ingressos que cobre (preço + taxa = devolvido + retido)",
-      db.$queryRaw`SELECT r.id FROM "Refund" r
+      Prisma.sql`SELECT r.id FROM "Refund" r
         LEFT JOIN (SELECT t."refundId", SUM(oi."unitPriceCents" + oi."serviceFeePerUnitCents") AS s
                    FROM "IssuedTicket" t JOIN "OrderItem" oi ON oi.id = t."orderItemId" GROUP BY 1) c ON c."refundId" = r.id
         WHERE r.partial AND r.status <> 'REJECTED' AND COALESCE(c.s, 0) <> r."amountCents" + r."retainedFeeCents"`,
@@ -334,7 +344,7 @@ export async function checkFinancialInvariants(db: Db): Promise<InvariantViolati
     [
       "REFUND_PENDING_WITHOUT_OPEN_REFUND",
       "Pedido aguardando reembolso sem reembolso em aberto (AWAITING_APPROVAL/REQUESTED/PROCESSING/FAILED)",
-      db.$queryRaw`SELECT o.id FROM "Order" o
+      Prisma.sql`SELECT o.id FROM "Order" o
         WHERE o.status = 'REFUND_PENDING'
           AND NOT EXISTS (SELECT 1 FROM "Refund" r WHERE r."orderId" = o.id AND r.status IN ('AWAITING_APPROVAL', 'REQUESTED', 'PROCESSING', 'FAILED'))`,
     ],
@@ -342,13 +352,13 @@ export async function checkFinancialInvariants(db: Db): Promise<InvariantViolati
       "OPEN_REFUND_ON_PAID_ORDER",
       "Reembolso integral em aberto em pedido pago (seria reprocessado com os ingressos válidos)",
       // O parcial em aberto deixa o pedido PAID de propósito (os demais ingressos valem).
-      db.$queryRaw`SELECT r.id FROM "Refund" r JOIN "Order" o ON o.id = r."orderId"
+      Prisma.sql`SELECT r.id FROM "Refund" r JOIN "Order" o ON o.id = r."orderId"
         WHERE r.status IN ('AWAITING_APPROVAL', 'REQUESTED', 'PROCESSING', 'FAILED') AND o.status = 'PAID' AND NOT r.partial`,
     ],
     [
       "VALID_TICKET_ON_REFUND_PENDING_ORDER",
       "Ingresso válido em pedido aguardando reembolso (entrada e estorno ao mesmo tempo)",
-      db.$queryRaw`SELECT t.id FROM "IssuedTicket" t JOIN "Order" o ON o.id = t."orderId"
+      Prisma.sql`SELECT t.id FROM "IssuedTicket" t JOIN "Order" o ON o.id = t."orderId"
         WHERE t.status = 'VALID' AND o.status = 'REFUND_PENDING'`,
     ],
     // ── Cupons e links (ADR 0002) ──
@@ -358,7 +368,7 @@ export async function checkFinancialInvariants(db: Db): Promise<InvariantViolati
       // Resgatado conta pedidos com ingresso emitido (nunca apagado): cobre gratuito,
       // pago, tardio, reembolsado e chargeback, e exclui o pagamento tardio sem estoque.
       // Igualdade exata: o uso acima de maxUses (tardio, auditado) não é divergência do contador.
-      db.$queryRaw`SELECT c.id FROM "Coupon" c
+      Prisma.sql`SELECT c.id FROM "Coupon" c
         LEFT JOIN (SELECT o."couponId",
                      SUM(CASE WHEN o.status = 'PENDING_PAYMENT' THEN 1 ELSE 0 END) AS reserved,
                      SUM(CASE WHEN EXISTS (SELECT 1 FROM "IssuedTicket" t WHERE t."orderId" = o.id) THEN 1 ELSE 0 END) AS redeemed
@@ -368,14 +378,14 @@ export async function checkFinancialInvariants(db: Db): Promise<InvariantViolati
     [
       "ORDER_DISCOUNT_MISMATCH",
       "Desconto do pedido ≠ soma dos descontos dos itens",
-      db.$queryRaw`SELECT o.id FROM "Order" o
+      Prisma.sql`SELECT o.id FROM "Order" o
         JOIN (SELECT "orderId", SUM("discountPerUnitCents" * quantity) AS d FROM "OrderItem" GROUP BY 1) i ON i."orderId" = o.id
         WHERE i.d <> o."discountCents"`,
     ],
     [
       "COUPON_TENANT_MISMATCH",
       "Cupom ou link ligado a evento, tipo de ingresso ou cupom de outro evento/organização",
-      db.$queryRaw`SELECT o.id FROM "Order" o JOIN "Coupon" c ON c.id = o."couponId"
+      Prisma.sql`SELECT o.id FROM "Order" o JOIN "Coupon" c ON c.id = o."couponId"
           WHERE c."eventId" IS NOT NULL AND c."eventId" <> o."eventId"
         UNION ALL
         SELECT o.id FROM "Order" o JOIN "TrackingLink" l ON l.id = o."trackingLinkId"
@@ -391,8 +401,65 @@ export async function checkFinancialInvariants(db: Db): Promise<InvariantViolati
           WHERE c."organizationId" <> l."organizationId" OR (c."eventId" IS NOT NULL AND c."eventId" <> l."eventId")`,
     ],
   ];
-  const results = await Promise.all(checks.map(([, , q]) => q));
+  const results = await db.$transaction(
+    async (tx) => {
+      await tx.$executeRawUnsafe("SET TRANSACTION READ ONLY");
+      await tx.$executeRawUnsafe(`SET LOCAL statement_timeout = ${INVARIANT_STATEMENT_TIMEOUT_MS}`);
+      const rows: { id: string }[][] = [];
+      for (const [, , sql] of checks) rows.push(await tx.$queryRaw<{ id: string }[]>(sql));
+      return rows;
+    },
+    { isolationLevel: "RepeatableRead", maxWait: 10_000, timeout: INVARIANT_TX_TIMEOUT_MS },
+  );
   return checks
     .map(([code, description], i) => ({ code, description, ids: results[i].map((r) => String(r.id)) }))
     .filter((v) => v.ids.length > 0);
+}
+
+/** O cron de manutenção roda a cada minuto; a verificação completa, no máximo uma vez por intervalo. */
+export const INVARIANTS_INTERVAL_MS = 3_600_000;
+const INVARIANTS_RUN = { entityType: "FinancialInvariants", entityId: "scheduled" } as const;
+const INVARIANTS_CHECKED = "financial_invariants.checked";
+const INVARIANTS_FAILED = "financial_invariants.failed";
+/** Ids guardados por violação na auditoria (a contagem fica completa em `count`). */
+const STORED_IDS = 200;
+
+export interface ScheduledInvariants {
+  /** true = verificou agora; false = devolve o resultado da última verificação. */
+  ran: boolean;
+  /** Violações abertas (as desta rodada ou as da última verificação concluída). */
+  violations: (InvariantViolation & { count: number })[];
+  checkedAt: Date | null;
+}
+
+type StoredViolation = { code: string; description: string; count: number; ids: string[] };
+
+/**
+ * Roda `checkFinancialInvariants` se a última tentativa (concluída ou não) tiver mais de
+ * INVARIANTS_INTERVAL_MS; senão devolve as violações da última verificação concluída,
+ * para o alerta INVARIANT_VIOLATION (ops-health) continuar aberto entre uma e outra.
+ * Cada execução vai para a auditoria, com o horário `now` (o mesmo da comparação). A falha
+ * também, para não repetir a varredura a cada minuto; ela ainda chega ao cron, que responde
+ * 500. Duas chamadas simultâneas podem rodar ambas: a verificação só lê. O admin vê a
+ * verificação feita na hora em /admin/pagamentos.
+ */
+export async function runFinancialInvariantsIfDue(db: Db, now = new Date()): Promise<ScheduledInvariants> {
+  const runs = { ...INVARIANTS_RUN, action: { in: [INVARIANTS_CHECKED, INVARIANTS_FAILED] } };
+  const lastAttempt = await db.auditLog.findFirst({ where: runs, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
+  if (lastAttempt && now.getTime() - lastAttempt.createdAt.getTime() < INVARIANTS_INTERVAL_MS) {
+    const last = await db.auditLog.findFirst({ where: { ...INVARIANTS_RUN, action: INVARIANTS_CHECKED }, orderBy: { createdAt: "desc" }, select: { createdAt: true, metadata: true } });
+    const stored = ((last?.metadata as { violations?: StoredViolation[] } | null)?.violations ?? []).filter((v) => v.count > 0);
+    return { ran: false, violations: stored, checkedAt: last?.createdAt ?? null };
+  }
+  let violations: InvariantViolation[];
+  try {
+    violations = await checkFinancialInvariants(db);
+  } catch (error) {
+    await db.auditLog.create({ data: { action: INVARIANTS_FAILED, ...INVARIANTS_RUN, createdAt: now, metadata: { error: error instanceof Error ? error.message : String(error) } } });
+    throw error;
+  }
+  const counted = violations.map((v) => ({ ...v, count: v.ids.length }));
+  const stored: StoredViolation[] = counted.map((v) => ({ code: v.code, description: v.description, count: v.count, ids: v.ids.slice(0, STORED_IDS) }));
+  await db.auditLog.create({ data: { action: INVARIANTS_CHECKED, ...INVARIANTS_RUN, createdAt: now, metadata: { violations: stored } } });
+  return { ran: true, violations: counted, checkedAt: now };
 }
