@@ -176,6 +176,13 @@ export interface PaymentProviderAdapter {
 export const DUPLICATE_PAYMENT_FLAG = "DUPLICATE_PAYMENT_REQUIRES_REFUND";
 
 /** Pagamentos que pagaram o pedido (o reembolso usa o primeiro): sem os duplicados marcados. */
+/**
+ * Pagamento pago em que o provedor mostra mais estornado do que os reembolsos do site (estorno
+ * parcial feito direto no painel do provedor): ingressos e razão não acompanharam. Segue pago e
+ * válido; vai para a revisão manual do admin e some sozinho quando os reembolsos alcançam o valor.
+ */
+export const UNTRACKED_PROVIDER_REFUND_FLAG = "PROVIDER_REFUND_UNTRACKED";
+
 export const VALID_PAID_PAYMENTS = {
   where: { status: "PAID", OR: [{ failureReason: null }, { failureReason: { not: DUPLICATE_PAYMENT_FLAG } }] },
   orderBy: { paidAt: "asc" },

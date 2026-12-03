@@ -71,7 +71,7 @@ export async function operationalHealth(
       _min: { updatedAt: true },
     }),
     db.payment.aggregate({
-      where: { failureReason: { in: ["AMOUNT_MISMATCH", "DUPLICATE_PAYMENT_REQUIRES_REFUND"] }, status: "PAID" },
+      where: { failureReason: { in: ["AMOUNT_MISMATCH", "DUPLICATE_PAYMENT_REQUIRES_REFUND", "PROVIDER_REFUND_UNTRACKED"] }, status: "PAID" },
       _count: { _all: true },
       _min: { updatedAt: true },
     }),
@@ -137,7 +137,7 @@ export async function operationalHealth(
   add({
     code: "PAYMENT_NEEDS_MANUAL_REFUND",
     severity: "critical",
-    title: "Pagamentos duplicados ou com valor divergente esperando reembolso manual",
+    title: "Pagamentos duplicados, com valor divergente ou estornados fora do site esperando ação manual",
     count: flagged._count._all,
     oldestAt: flagged._min.updatedAt,
     href: "/admin/pagamentos",

@@ -147,17 +147,25 @@ export const OPEN_REFUND_STATUSES: RefundStatus[] = ["AWAITING_APPROVAL", "REQUE
 export const REFUND_APPROVAL_THRESHOLD_CENTS = 50_000;
 
 /**
+ * Pedidos em que um reembolso PARCIAL com falha ainda é devido: PAID (os demais ingressos
+ * seguem válidos), REFUND_PENDING e REFUNDED — o cancelamento do evento abre um integral só
+ * pelo restante e, concluído, fecha o pedido como REFUNDED com o parcial ainda por pagar.
+ * DISPUTED (chargeback) fica de fora: o dinheiro voltou pela contestação.
+ */
+const PARTIAL_DUE_ORDER_STATUSES = ["PAID", "REFUND_PENDING", "REFUNDED"] as const;
+
+/**
  * Reembolsos FAILED que aguardam reprocessamento ou decisão do admin: integrais
- * (pedido em REFUND_PENDING) e parciais (o pedido segue PAID).
+ * (pedido em REFUND_PENDING) e parciais (ver PARTIAL_DUE_ORDER_STATUSES).
  */
 export const AWAITING_REFUND_WHERE: Prisma.RefundWhereInput = {
   status: "FAILED",
-  OR: [{ order: { status: "REFUND_PENDING" } }, { partial: true, order: { status: "PAID" } }],
+  OR: [{ order: { status: "REFUND_PENDING" } }, { partial: true, order: { status: { in: [...PARTIAL_DUE_ORDER_STATUSES] } } }],
 };
 
-/** O pedido ainda espera este reembolso (o integral deixa o pedido em REFUND_PENDING; o parcial, em PAID). */
+/** O pedido ainda espera este reembolso (mesma regra de AWAITING_REFUND_WHERE). */
 export function orderAwaitsRefund(refund: { partial: boolean }, orderStatus: string) {
-  return orderStatus === "REFUND_PENDING" || (refund.partial && orderStatus === "PAID");
+  return orderStatus === "REFUND_PENDING" || (refund.partial && (PARTIAL_DUE_ORDER_STATUSES as readonly string[]).includes(orderStatus));
 }
 
 /** Valores dos ingressos: preço pago + taxa de serviço, taxa e comissão (a comissão inclui a taxa). */
@@ -555,6 +563,8 @@ export async function processRefund(db: Db, adapter: PaymentProviderAdapter, ref
   const claimed = await db.refund.updateMany({ where: { id: refundId, status: { in: ["REQUESTED", "FAILED"] } }, data: { status: "PROCESSING" } });
   if (!claimed.count) return refund;
 
+  if (await blockedByChargeback(db, refund)) return db.refund.findUnique({ where: { id: refundId } });
+
   // Guarda contra estorno acima do valor pago, ANTES de chamar o provedor.
   const order = await db.order.findUniqueOrThrow({ where: { id: refund.orderId }, select: { totalCents: true } });
   const others = await committedRefundCents(db, refund.orderId, ["PROCESSING", "SUCCEEDED"], refundId);
@@ -624,6 +634,19 @@ async function syncFeeAfterRefund(db: Db, adapter: PaymentProviderAdapter, refun
   } catch (err) {
     financeLog("warn", "refund.fee_sync_failed", { orderId: refund.orderId, refundId: refund.id }, { message: String(err).slice(0, 300) });
   }
+}
+
+/**
+ * Pagamento contestado (chargeback): o dinheiro já voltou ao comprador pela contestação e o
+ * razão já lançou o estorno. Estornar de novo devolveria o valor duas vezes; o reembolso
+ * para e vai para análise manual (bloqueio, sem retentativa automática).
+ */
+async function blockedByChargeback(db: Db, refund: { id: string; orderId: string; paymentId: string | null }) {
+  if (!refund.paymentId) return false;
+  const payment = await db.payment.findUnique({ where: { id: refund.paymentId }, select: { status: true } });
+  if (payment?.status !== "CHARGED_BACK") return false;
+  await recordRefundFailure(db, refund, "CHARGEBACK_CONFLICT", "o pagamento sofreu chargeback: o valor já voltou ao comprador; não estornar de novo sem análise manual.");
+  return true;
 }
 
 /** Saldo do vendedor abaixo do valor a devolver (Mercado Pago, cause 2031). */
@@ -696,13 +719,13 @@ export const REFUND_RETRY_POLICY = {
   backoffMinutes: [5, 30, 120],
 } as const;
 
-type RefundFailureKind = "PROVIDER_REFUSED" | "PROVIDER_REJECTED" | "PROVIDER_ERROR" | "OVER_REFUND_BLOCKED" | "PROVIDER_STATE_MISMATCH";
+type RefundFailureKind = "PROVIDER_REFUSED" | "PROVIDER_REJECTED" | "PROVIDER_ERROR" | "OVER_REFUND_BLOCKED" | "PROVIDER_STATE_MISMATCH" | "CHARGEBACK_CONFLICT";
 
 const ATTEMPT_FAILED = "refund.attempt_failed";
 /** Falhas em que o provedor recusou sem estornar: a chave usada não serve mais. */
 const DEFINITIVE_REJECTIONS: RefundFailureKind[] = ["PROVIDER_REJECTED", "PROVIDER_REFUSED"];
 /** Bloqueios: não são tentativas no provedor e nunca são reprocessados sozinhos. */
-const BLOCKING_KINDS: RefundFailureKind[] = ["OVER_REFUND_BLOCKED", "PROVIDER_STATE_MISMATCH"];
+const BLOCKING_KINDS: RefundFailureKind[] = ["OVER_REFUND_BLOCKED", "PROVIDER_STATE_MISMATCH", "CHARGEBACK_CONFLICT"];
 
 async function recordRefundFailure(db: Db, refund: { id: string; orderId: string }, kind: RefundFailureKind, message: string) {
   const isAttempt = !BLOCKING_KINDS.includes(kind);
@@ -801,7 +824,9 @@ export async function retryFailedRefunds(db: Db, adapter: PaymentProviderAdapter
 const RESTORABLE_REASONS: RefundReason[] = ["CUSTOMER_REQUEST", "ADMIN", "EVENT_CHANGED"];
 
 /** Motivo pelo qual os ingressos NÃO podem ser restaurados; nulo se podem. */
-export function restoreBlockedReason(reason: RefundReason, event: { status: string; endsAt: Date }, now = new Date()): string | null {
+export function restoreBlockedReason(reason: RefundReason, event: { status: string; endsAt: Date }, now = new Date(), orderStatus?: string): string | null {
+  // Parcial pendente num pedido já encerrado pelo integral: não há o que restaurar.
+  if (orderStatus === "REFUNDED") return "O restante do pedido já foi reembolsado: só é possível reprocessar este reembolso.";
   if (!RESTORABLE_REASONS.includes(reason)) return "Este reembolso não pode ser desfeito (evento cancelado ou pagamento tardio sem estoque): só é possível reprocessar.";
   if (event.status === "CANCELLED") return "O evento foi cancelado: só é possível reprocessar o reembolso.";
   if (event.endsAt.getTime() <= now.getTime()) return "O evento já terminou: restaurar ingressos não teria efeito; reprocesse o reembolso.";
@@ -827,7 +852,7 @@ export async function listFailedRefunds(db: Db, admin: Actor, now = new Date()):
   assertAdminPermission(admin, "finance:refunds");
   const refunds = await db.refund.findMany({
     where: AWAITING_REFUND_WHERE,
-    include: { order: { select: { publicCode: true, event: { select: { id: true, title: true, status: true, endsAt: true } } } } },
+    include: { order: { select: { publicCode: true, status: true, event: { select: { id: true, title: true, status: true, endsAt: true } } } } },
     orderBy: { updatedAt: "asc" },
   });
   const states = await refundRetryStates(db, refunds);
@@ -843,7 +868,7 @@ export async function listFailedRefunds(db: Db, admin: Actor, now = new Date()):
     partial: r.partial,
     note: r.note,
     failedAt: r.updatedAt,
-    restoreBlockedReason: restoreBlockedReason(r.reason, r.order.event, now),
+    restoreBlockedReason: restoreBlockedReason(r.reason, r.order.event, now, r.order.status),
   }));
 }
 
@@ -895,7 +920,7 @@ export async function adminRestoreAfterFailedRefund(
   if (!refund) throw notFound("Reembolso não encontrado.");
   if (refund.status !== "FAILED") throw invalidState("Só reembolsos com falha podem ser desfeitos.");
   if (!orderAwaitsRefund(refund, refund.order.status)) throw invalidState("O pedido não está aguardando reembolso.");
-  const blocked = restoreBlockedReason(refund.reason, refund.order.event, now);
+  const blocked = restoreBlockedReason(refund.reason, refund.order.event, now, refund.order.status);
   if (blocked) throw invalidState(blocked);
 
   const p = refund.payment;
@@ -949,7 +974,7 @@ export async function adminRestoreAfterFailedRefund(
       tx.event.findUniqueOrThrow({ where: { id: refund.order.eventId }, select: { status: true, endsAt: true } }),
     ]);
     if (!orderAwaitsRefund(refund, order.status)) throw invalidState("O pedido não está aguardando reembolso.");
-    const late = restoreBlockedReason(refund.reason, event, now);
+    const late = restoreBlockedReason(refund.reason, event, now, order.status);
     if (late) throw invalidState(late);
     // Só os ingressos deste reembolso: os de reembolsos parciais já concluídos continuam cancelados.
     const tickets = await tx.issuedTicket.updateMany({
@@ -986,6 +1011,7 @@ export async function resumeRefund(db: Db, adapter: PaymentProviderAdapter, refu
   if (!refund) return null;
   if (refund.status === "REQUESTED") return (await processRefund(db, adapter, refundId))?.status ?? null;
   if (refund.status !== "PROCESSING") return refund.status;
+  if (await blockedByChargeback(db, refund)) return "FAILED";
   if (refund.amountCents === 0 || !refund.payment?.providerPaymentId || refund.payment.method === "FREE") {
     await db.$transaction((tx) => confirmRefundTxWithLocks(tx, refundId), TX_OPTIONS);
     return "SUCCEEDED";
@@ -1033,6 +1059,11 @@ export async function confirmRefundTx(tx: Tx, refundId: string, now = new Date()
   const refund = await tx.refund.findUniqueOrThrow({ where: { id: refundId } });
   if (refund.status === "SUCCEEDED") return false;
   const order = await tx.order.findUniqueOrThrow({ where: { id: refund.orderId }, include: { commissionRule: true } });
+  // O chargeback já lançou o estorno do pedido no razão: lançar o reembolso também o
+  // contaria duas vezes (blockedByChargeback impede chegar aqui pelo fluxo normal).
+  if (refund.paymentId && (await tx.payment.findUnique({ where: { id: refund.paymentId }, select: { status: true } }))?.status === "CHARGED_BACK") {
+    throw new OverRefundError(`Reembolso ${refundId}: o pagamento do pedido ${order.publicCode} sofreu chargeback.`);
+  }
   // Última linha de defesa: nunca registrar estorno acima do valor pago.
   if ((await committedRefundCents(tx, order.id, ["SUCCEEDED"], refundId)) + refund.amountCents > order.totalCents) {
     throw new OverRefundError(`Reembolso ${refundId} excederia o valor pago do pedido ${order.publicCode}.`);
