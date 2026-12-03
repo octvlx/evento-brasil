@@ -36,9 +36,25 @@ export function withExplicitSslMode(connectionString: string): string {
   return url.toString();
 }
 
+/**
+ * Pool do `pg` por instância (B5 da auditoria de desempenho). Antes ficava no padrão do
+ * `pg` sem estar escrito em lugar nenhum. Com o Fluid Compute uma instância atende várias
+ * requisições ao mesmo tempo, então o teto vale para todas elas juntas:
+ * - `max`: conexões abertas por instância. Padrão 10 (o mesmo de antes); DATABASE_POOL_MAX
+ *   muda sem deploy de código. A URL da produção é a do pooler do Neon, que aguenta muitas
+ *   conexões de cliente; o limite real do Postgres fica atrás dele.
+ * - `connectionTimeoutMillis`: espera por uma conexão livre. Antes era sem limite (uma
+ *   requisição podia ficar parada até o tempo máximo da Function); agora falha em 15 s com
+ *   erro claro no log, o que também mostra quando o pool ficou pequeno.
+ */
+export function poolSettings(raw = process.env.DATABASE_POOL_MAX) {
+  const n = Number(raw);
+  return { max: Number.isInteger(n) && n >= 1 && n <= 100 ? n : 10, connectionTimeoutMillis: 15_000 };
+}
+
 export function createPrismaClient(connectionString = process.env.DATABASE_URL): PrismaClient {
   if (!connectionString) throw new Error("DATABASE_URL não definida");
-  return new PrismaClient({ adapter: new PrismaPg({ connectionString: withUtcSession(withExplicitSslMode(connectionString)) }) });
+  return new PrismaClient({ adapter: new PrismaPg({ connectionString: withUtcSession(withExplicitSslMode(connectionString)), ...poolSettings() }) });
 }
 
 const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };

@@ -12,7 +12,7 @@ import { db } from "@/server/db";
 import { BackButton } from "@/components/site/back-button";
 import { SmartEventSearch } from "@/components/site/smart-event-search";
 import { cityLabel } from "@/lib/search-query";
-import { customDateRange, listCategories, listCities, searchEvents, type DateFilter, type PriceFilter, type SortOrder } from "@/server/services/catalog";
+import { categoriesOfRequest, customDateRange, publicCitiesOfRequest, searchEvents, type DateFilter, type PriceFilter, type SortOrder } from "@/server/services/catalog";
 import { CUSTOM_PERIOD, DateFilterField } from "@/components/site/date-filter-field";
 import { planSearch, type SearchPlan } from "@/server/services/search";
 import { DEFAULT_OG_IMAGE } from "@/lib/site";
@@ -84,7 +84,8 @@ async function Filters({ searchParams }: { searchParams: Promise<Search> }) {
   const sp = await searchParams;
   // Cidades com evento no ar agora: lidas a cada pedido.
   await connection();
-  const [cities, categories, plan] = await Promise.all([listCities(db), listCategories(db), planSearch(db, sp.q, sp.cidade || undefined)]);
+  // Mesma leitura de cidades e categorias que planSearch usa (uma vez por requisição).
+  const [cities, categories, plan] = await Promise.all([publicCitiesOfRequest(db), categoriesOfRequest(db), planSearch(db, sp.q, sp.cidade || undefined)]);
   return (
     // O texto da busca vem do campo inteligente; aqui ele só acompanha os filtros.
     <form aria-label="Filtros" className="mt-6 grid gap-3 rounded-2xl border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-[1.3fr_1.2fr_1.1fr_1.1fr_1.1fr_auto]">

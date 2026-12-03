@@ -1,6 +1,7 @@
 // Consultas públicas: apenas eventos PUBLICADOS, não encerrados, de
 // organizações aprovadas.
 import "server-only";
+import { cache } from "react";
 import { Prisma, type CommissionRule } from "@/generated/prisma/client";
 import { computeFees } from "@/features/fees/policy";
 import {
@@ -390,6 +391,14 @@ export const cityWithPublicEventsWhere = (now = new Date()): Prisma.CityWhereInp
 export async function listCities(db: Db, opts: { now?: Date } = {}) {
   return db.city.findMany({ where: cityWithPublicEventsWhere(opts.now), orderBy: [{ isFeatured: "desc" }, { state: "asc" }, { name: "asc" }] });
 }
+
+/**
+ * Cidades e categorias uma vez por requisição (B1 da auditoria de desempenho): /eventos
+ * lia as duas nos filtros e de novo dentro de `planSearch`. `cache` do React vale só na
+ * mesma requisição; fora do Next (testes, scripts) é uma chamada comum.
+ */
+export const publicCitiesOfRequest = cache((db: Db) => listCities(db));
+export const categoriesOfRequest = cache((db: Db) => listCategories(db));
 
 /** Página pública da cidade: null se não houver evento público nela. */
 export async function getPublicCity(db: Db, slug: string, now = new Date()) {
