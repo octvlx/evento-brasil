@@ -590,6 +590,7 @@ model Event {
   @@index([cityId, status, startsAt])
   @@index([organizationId, status])
   @@index([categoryId, status])
+  @@index([venueId])
 }
 
 model EventImage {
@@ -693,6 +694,7 @@ model TicketInventoryReservation {
 
   @@unique([orderId, ticketTypeId])
   @@index([status, expiresAt])
+  @@index([ticketTypeId])
 }
 
 // ───────────────────────────── Pedidos ─────────────────────────────
@@ -814,6 +816,7 @@ model OrderItem {
   seats      Seat[]
 
   @@unique([orderId, ticketTypeId])
+  @@index([ticketTypeId])
 }
 
 // ───────────────────────────── Cupons e links rastreados ─────────────────────────────
@@ -1513,6 +1516,8 @@ model FinancialLedgerEntry {
   @@unique([idempotencyKey, account, direction])
   @@index([organizationId, createdAt])
   @@index([orderId])
+  @@index([paymentId])
+  @@index([refundId])
 }
 
 enum SettlementStatus {

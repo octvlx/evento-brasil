@@ -5,7 +5,7 @@ import "server-only";
 import { cache } from "react";
 import { cityLabel, cityMatchesPrefix, interpretSearch, matchCategory, normalizeSearchText, sanitizeSearch, splitPartialLocation, type SearchInterpretation } from "@/lib/search-query";
 import type { Db } from "../db";
-import { listCategories, listCities } from "./catalog";
+import { categoriesOfRequest, listCategories, listCities, publicCitiesOfRequest } from "./catalog";
 import { citiesWithMatchingEvents, publicVenuesMatching, rankPublicEvents } from "./search-ranking";
 import { suggestExternalEvents } from "./external-events";
 
@@ -20,7 +20,7 @@ export interface SearchPlan extends SearchInterpretation<PublicCity> {
  * sugestão) vence a cidade escrita; slug desconhecido é ignorado.
  */
 export const planSearch = cache(async (db: Db, rawQuery: unknown, citySlug?: string): Promise<SearchPlan> => {
-  const [cities, categories] = await Promise.all([listCities(db), listCategories(db)]);
+  const [cities, categories] = await Promise.all([publicCitiesOfRequest(db), categoriesOfRequest(db)]);
   const explicit = citySlug ? (cities.find((c) => c.slug === citySlug) ?? null) : null;
   const interp = interpretSearch(rawQuery, cities, explicit);
   const category = interp.text ? matchCategory(interp.text, categories) : null;
