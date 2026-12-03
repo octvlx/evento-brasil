@@ -1,7 +1,7 @@
 import "server-only";
 import type { Db, Tx } from "../db";
 import { env } from "../env";
-import { enqueueEmail } from "./outbox";
+import { enqueueEmail, enqueueEmails } from "./outbox";
 import { transactionalEmail } from "./templates";
 import { formatBRL } from "@/lib/money";
 import { ORGANIZER_REVIEW_AREA, ORGANIZER_REVIEW_AREA_HINT } from "@/lib/labels";
@@ -13,13 +13,15 @@ export async function enqueueOrderEmailsTx(tx: Db | Tx, orderId: string) {
     select: { status: true, buyerEmail: true },
   });
   if (!order || order.status !== "PAID") return;
-  for (const template of ["PURCHASE_CONFIRMATION", "TICKET_DELIVERY"])
-    await enqueueEmail(tx, {
+  await enqueueEmails(
+    tx,
+    ["PURCHASE_CONFIRMATION", "TICKET_DELIVERY"].map((template) => ({
       dedupeKey: template + ":" + orderId,
       template,
       recipient: order.buyerEmail,
       payload: { orderId },
-    });
+    })),
+  );
 }
 export async function enqueueRefundEmailTx(tx: Tx, refundId: string) {
   const refund = await tx.refund.findUniqueOrThrow({
