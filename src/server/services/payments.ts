@@ -8,7 +8,7 @@ import { TX_OPTIONS, type Db } from "../db";
 import { audit } from "../audit";
 import { assertActive, type Actor } from "../auth/permissions";
 import { AppError, forbidden, invalidState, notFound } from "../errors";
-import { DUPLICATE_PAYMENT_FLAG, PaymentNotStartedError, type PaymentProviderAdapter, type ProviderPaymentSnapshot, type WebhookRequest } from "../payments/types";
+import { DUPLICATE_PAYMENT_FLAG, PaymentNotStartedError, UNTRACKED_PROVIDER_REFUND_FLAG, type PaymentProviderAdapter, type ProviderPaymentSnapshot, type WebhookRequest } from "../payments/types";
 import { assertCheckoutReviewed } from "./checkout-review";
 import { financeLog } from "./finance-log";
 import { postProcessingFee, postReversal, postSale, reserveFeeRecoveryCents } from "./ledger";
@@ -384,6 +384,33 @@ export async function applyPaymentSnapshot(db: Db, adapter: PaymentProviderAdapt
       }
     };
 
+    /**
+     * Estorno parcial feito fora do site (painel do provedor): o pagamento segue aprovado, com
+     * `refundedCents` acima dos reembolsos registrados aqui. Não cria reembolso sozinho (não se
+     * sabe quais ingressos): marca para revisão manual e avisa. Desmarca quando os reembolsos
+     * do site alcançam o valor estornado no provedor.
+     */
+    const flagUntrackedProviderRefund = async () => {
+      if (snapshot.refundedCents == null) return;
+      const tracked = await tx.refund.aggregate({ where: { orderId: order.id, status: { in: ["SUCCEEDED", "PROCESSING"] } }, _sum: { amountCents: true } });
+      const trackedCents = tracked._sum.amountCents ?? 0;
+      const untracked = snapshot.refundedCents > trackedCents;
+      if (!untracked) {
+        if (payment.failureReason === UNTRACKED_PROVIDER_REFUND_FLAG) await tx.payment.update({ where: { id: payment.id }, data: { failureReason: null } });
+        return;
+      }
+      if (payment.failureReason === UNTRACKED_PROVIDER_REFUND_FLAG) return;
+      await tx.payment.update({ where: { id: payment.id }, data: { failureReason: UNTRACKED_PROVIDER_REFUND_FLAG } });
+      await audit(tx, {
+        organizationId: order.organizationId,
+        action: "payment.untracked_provider_refund",
+        entityType: "Payment",
+        entityId: payment.id,
+        metadata: { providerRefundedCents: snapshot.refundedCents, trackedCents },
+      });
+      financeLog("error", "payment.untracked_provider_refund", { orderId: order.id, paymentId: payment.id }, { providerRefundedCents: snapshot.refundedCents, trackedCents });
+    };
+
     switch (snapshot.status) {
       case "PAID": {
         if (payment.status === "DISPUTED") {
@@ -408,7 +435,10 @@ export async function applyPaymentSnapshot(db: Db, adapter: PaymentProviderAdapt
             await audit(tx, { organizationId: order.organizationId, action: "payment.duplicate", entityType: "Payment", entityId: payment.id });
             return "duplicate_payment";
           }
-          if (wasPaid) await syncProcessingFee();
+          if (wasPaid) {
+            await syncProcessingFee();
+            await flagUntrackedProviderRefund();
+          }
           return "already_processed";
         }
         let result: ApplyOutcome = "paid";
@@ -491,13 +521,19 @@ export async function applyPaymentSnapshot(db: Db, adapter: PaymentProviderAdapt
           data: { status: "REVOKED", revokedAt: now, revocationReason: "CHARGEBACK" },
         });
         await closePendingTransfersTx(tx, { orderId: order.id }, "Pagamento contestado (chargeback)", now);
+        // Reembolsos ainda não enviados ao provedor deixam de valer: o dinheiro volta pela
+        // contestação. Um em PROCESSING (já enviado) é barrado em processRefund/resumeRefund.
+        const closedRefunds = await tx.refund.updateMany({
+          where: { orderId: order.id, status: { in: ["AWAITING_APPROVAL", "REQUESTED", "FAILED"] } },
+          data: { status: "REJECTED", processedAt: now, note: "CHARGEBACK: pagamento contestado; o valor volta ao comprador pela contestação." },
+        });
         await tx.order.update({ where: { id: order.id }, data: { status: "DISPUTED" } });
         // Política padrão: perda do chargeback é do organizador (comissão retida). Revisão necessária.
         // Reembolsos parciais já concluídos saíram do razão: o chargeback estorna só o restante.
         const partials = await tx.refund.aggregate({ where: { orderId: order.id, partial: true, status: "SUCCEEDED" }, _sum: { amountCents: true } });
         const chargedCents = order.totalCents - (partials._sum.amountCents ?? 0);
         if (chargedCents > 0) await postReversal(tx, "CHARGEBACK", { ...order, totalCents: chargedCents }, { paymentId: payment.id, returnCommission: false });
-        await audit(tx, { organizationId: order.organizationId, action: "payment.charged_back", entityType: "Order", entityId: order.id });
+        await audit(tx, { organizationId: order.organizationId, action: "payment.charged_back", entityType: "Order", entityId: order.id, ...(closedRefunds.count ? { metadata: { refundsClosed: closedRefunds.count } } : {}) });
         return "charged_back";
       }
       case "DISPUTED": {

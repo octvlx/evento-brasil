@@ -298,6 +298,15 @@ export async function checkFinancialInvariants(db: Db): Promise<InvariantViolati
         WHERE r.s > o."totalCents"`,
     ],
     [
+      "NEGATIVE_CUSTOMER_FUNDS",
+      "Pedido com mais estornado do que recebido no razão (reembolso e chargeback lançados juntos, por exemplo)",
+      // Cada transação balanceia sozinha; este confere o saldo do pedido entre transações.
+      db.$queryRaw`SELECT "orderId" AS id FROM "FinancialLedgerEntry"
+        WHERE account = 'CUSTOMER_FUNDS' AND "orderId" IS NOT NULL
+        GROUP BY "orderId"
+        HAVING SUM(CASE WHEN direction = 'DEBIT' THEN "amountCents" ELSE -"amountCents" END) < 0`,
+    ],
+    [
       "PAID_ORDER_WITHOUT_SALE_ENTRY",
       "Pedido pago sem lançamento de venda no razão",
       db.$queryRaw`SELECT o.id FROM "Order" o

@@ -461,11 +461,12 @@ export const PAYMENT_REVIEW_REASONS = {
   AMOUNT_MISMATCH: "Valor pago diferente do pedido: reembolsar a diferença ou o pagamento",
   DUPLICATE_PAYMENT_REQUIRES_REFUND: "Pagamento em duplicidade: reembolsar manualmente no provedor",
   PROVIDER_LINK_MISSING: "Cobrança sem id do provedor: conferir no painel do provedor pela referência",
+  PROVIDER_REFUND_UNTRACKED: "Estorno feito direto no provedor sem reembolso no site: conferir e registrar (ingressos seguem válidos)",
 } as const;
 
 export const PAYMENT_REVIEW_WHERE: Prisma.PaymentWhereInput = {
   OR: [
-    { failureReason: { in: ["AMOUNT_MISMATCH", "DUPLICATE_PAYMENT_REQUIRES_REFUND"] }, status: "PAID" },
+    { failureReason: { in: ["AMOUNT_MISMATCH", "DUPLICATE_PAYMENT_REQUIRES_REFUND", "PROVIDER_REFUND_UNTRACKED"] }, status: "PAID" },
     { failureReason: "PROVIDER_LINK_MISSING", status: "PENDING" },
   ],
 };
