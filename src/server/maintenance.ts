@@ -38,8 +38,10 @@ export function maintenanceDecision(pathname: string, config: MaintenanceConfig)
 
 /**
  * Prévia da equipe: um admin liga em /admin e navega o site inteiro (páginas e APIs)
- * durante a manutenção. O cookie é assinado com AUTH_SECRET e expira sozinho; o
- * proxy só confere a assinatura e a validade, sem banco.
+ * durante a manutenção. O cookie é assinado com AUTH_SECRET e expira sozinho. Com a
+ * assinatura válida, o proxy ainda confere no banco que a pessoa segue admin ativo
+ * (src/server/maintenance-preview-access.ts): quem perdeu o papel ou foi suspenso perde
+ * a prévia na hora, sem esperar o cookie vencer.
  */
 export const MAINTENANCE_PREVIEW_COOKIE = "eb_preview";
 export const MAINTENANCE_PREVIEW_HOURS = 8;
@@ -53,16 +55,26 @@ export function signMaintenancePreview(userId: string, expiresAt: Date, secret: 
   return `${userId}.${exp}.${previewSignature(userId, exp, secret)}`;
 }
 
-export function verifyMaintenancePreview(value: string | undefined, secret: string | undefined, now = new Date()): boolean {
-  if (!value || !secret) return false;
+/** Dono do cookie de prévia (assinatura e validade conferidas), ou null. */
+export function maintenancePreviewUserId(value: string | undefined, secret: string | undefined, now = new Date()): string | null {
+  if (!value || !secret) return null;
   const [userId, expRaw, sig, ...rest] = value.split(".");
-  if (!userId || !expRaw || !sig || rest.length > 0 || !/^\d+$/.test(expRaw)) return false;
+  if (!userId || !expRaw || !sig || rest.length > 0 || !/^\d+$/.test(expRaw)) return null;
   const exp = Number(expRaw);
   // Vencido, ou com validade maior que a permitida (não deveria existir).
-  if (exp <= now.getTime() || exp > now.getTime() + MAINTENANCE_PREVIEW_HOURS * 3_600_000) return false;
+  if (exp <= now.getTime() || exp > now.getTime() + MAINTENANCE_PREVIEW_HOURS * 3_600_000) return null;
   const expected = Buffer.from(previewSignature(userId, exp, secret));
   const given = Buffer.from(sig);
-  return expected.length === given.length && timingSafeEqual(expected, given);
+  return expected.length === given.length && timingSafeEqual(expected, given) ? userId : null;
+}
+
+export function verifyMaintenancePreview(value: string | undefined, secret: string | undefined, now = new Date()): boolean {
+  return maintenancePreviewUserId(value, secret, now) !== null;
+}
+
+/** A prévia só vale para quem ainda é admin da plataforma e está ativo. */
+export function previewHolderAllowed(user: { platformRole: string; status: string } | null | undefined): boolean {
+  return user?.platformRole === "ADMIN" && user.status === "ACTIVE";
 }
 
 export const MAINTENANCE_RETRY_AFTER_SECONDS = 1800;

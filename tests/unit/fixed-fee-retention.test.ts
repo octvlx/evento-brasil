@@ -57,4 +57,15 @@ describe("splitPlatformDebitCents (estorno com split do Mercado Pago)", () => {
     expect(splitPlatformDebitCents(0, { amountCents: 22_600, feeCents: 2_600 })).toBe(0);
     expect(splitPlatformDebitCents(100, { amountCents: 0, feeCents: 0 })).toBe(0);
   });
+
+  it("parciais somam exatamente a comissão: o arredondamento é sobre o acumulado", () => {
+    // 3 parciais de R$ 1,00 numa cobrança de R$ 3,00 com R$ 0,10 de comissão: 3,33 cada,
+    // arredondando um a um daria 3 + 3 + 3 = 9 centavos; o acumulado dá 3 + 4 + 3 = 10.
+    const payment = { amountCents: 300, feeCents: 10 };
+    const parts = [0, 100, 200].map((before) => splitPlatformDebitCents(100, { ...payment, previouslyRefundedCents: before }));
+    expect(parts.reduce((a, b) => a + b, 0)).toBe(10);
+    expect(parts.reduce((a, b) => a + b, 0)).toBe(splitPlatformDebitCents(300, payment));
+    // Sem estornos anteriores, igual ao cálculo direto.
+    expect(splitPlatformDebitCents(22_000, { amountCents: 22_600, feeCents: 2_600, previouslyRefundedCents: 0 })).toBe(2_531);
+  });
 });

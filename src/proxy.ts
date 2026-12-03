@@ -10,13 +10,13 @@ import {
   maintenanceConfig,
   maintenanceDecision,
   maintenanceHtml,
-  verifyMaintenancePreview,
 } from "@/server/maintenance";
+import { maintenancePreviewAllowed } from "@/server/maintenance-preview-access";
 
-export function proxy(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const decision = maintenanceDecision(request.nextUrl.pathname, maintenanceConfig());
   if (decision === "open") return NextResponse.next();
-  if (verifyMaintenancePreview(request.cookies.get(MAINTENANCE_PREVIEW_COOKIE)?.value, process.env.AUTH_SECRET)) {
+  if (await maintenancePreviewAllowed(request.cookies.get(MAINTENANCE_PREVIEW_COOKIE)?.value, process.env.AUTH_SECRET)) {
     return NextResponse.next();
   }
 
