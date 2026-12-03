@@ -7,6 +7,7 @@ import { toActionResult, type ActionResult } from "@/server/errors";
 import { rateLimit } from "@/server/rate-limit";
 import {
   checkInTicket,
+  checkinCounters,
   checkinOfflinePackage,
   checkinOfflinePackagePage,
   setCheckinOpening,
@@ -23,7 +24,19 @@ export async function checkInAction(eventId: string, payload: string): Promise<A
   return toActionResult(async () => {
     // Limite generoso por operador (protege contra força bruta de tokens).
     await rateLimit(`checkin:${user.id}`, 120, 60_000);
-    return checkInTicket(db, user, eventId, payload.slice(0, 200));
+    // Sem recontar o evento a cada leitura: o leitor soma a própria entrada e busca os
+    // contadores com checkinCountersAction (M5 da auditoria de desempenho).
+    return checkInTicket(db, user, eventId, payload.slice(0, 200), new Date(), { skipCounters: true });
+  });
+}
+
+/** Entradas / ingressos válidos do evento, para o leitor atualizar a cada poucos segundos. */
+export async function checkinCountersAction(eventId: string): Promise<ActionResult<{ admitted: number; total: number }>> {
+  const user = await requireUser(`/check-in/${eventId}`);
+  return toActionResult(async () => {
+    // O leitor pede a cada 15 s: 240/h por aparelho; o teto cobre alguns aparelhos do mesmo operador.
+    await rateLimit(`checkin-counters:${user.id}`, 1000, 60 * 60_000);
+    return checkinCounters(db, user, eventId);
   });
 }
 

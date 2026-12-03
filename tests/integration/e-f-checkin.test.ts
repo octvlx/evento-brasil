@@ -32,7 +32,7 @@ describe("E/F — check-in", () => {
     const second = await checkInTicket(db, staff, event.id, payload);
     expect(second.result).toBe("DUPLICATE");
     expect(second.ticket?.checkedInAt).toEqual(first.ticket?.checkedInAt);
-    expect(second.counters.admitted).toBe(1);
+    expect(second.counters?.admitted).toBe(1);
   });
 
   it("leituras simultâneas do mesmo QR admitem exatamente uma", async () => {

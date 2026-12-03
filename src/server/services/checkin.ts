@@ -24,7 +24,8 @@ export interface CheckinResponse {
   // INVALID) — só informado para a mesma organização do evento.
   // simulated: ingresso de pedido com pagamento simulado (provedor de testes) — a portaria vê "TESTE".
   ticket?: { code: string; holderName: string | null; ticketTypeName: string; ticketKind: TicketKind; checkedInAt: Date | null; transferred: boolean; qrReplaced?: true; simulated?: boolean; seat?: string | null };
-  counters: { admitted: number; total: number };
+  /** Ausente com `skipCounters`: o leitor soma a própria entrada e busca o total à parte (checkinCounters). */
+  counters?: { admitted: number; total: number };
   /** Portaria ainda fechada: quando abre (ISO). */
   opensAt?: string;
   /** Só em leitura offline sincronizada: o aparelho e o servidor discordaram. */
@@ -87,11 +88,20 @@ const MESSAGES: Record<CheckinResult, string> = {
   EVENT_NOT_ACTIVE: "Evento não está ativo para check-in",
 };
 
-async function counters(db: Db, eventId: string) {
+async function counters(db: Db, eventId: string): Promise<{ admitted: number; total: number }> {
   const rows = await db.issuedTicket.groupBy({ by: ["status"], where: { eventId }, _count: { _all: true } });
   const of = (status: string) => rows.find((r) => r.status === status)?._count._all ?? 0;
   const admitted = of("CHECKED_IN");
   return { admitted, total: admitted + of("VALID") };
+}
+
+/**
+ * Contadores da portaria (entradas / ingressos válidos). O leitor busca a cada poucos
+ * segundos em vez de recontar o evento inteiro em toda leitura (M5 da auditoria de desempenho).
+ */
+export async function checkinCounters(db: Db, actor: Actor, eventId: string) {
+  await resolveCheckinAccess(db, actor, eventId);
+  return counters(db, eventId);
 }
 
 // Travas na MESMA ordem do restante do app (cancellation/refunds/payments/orders):
@@ -210,8 +220,11 @@ export async function checkInTicket(
       // 2. QR → ingresso. Dinâmico (EB2): pelo código, com a assinatura conferida pela chave
       // pública da versão atual e o passo dentro da tolerância. Fixo (EB1): só na transição.
       const dynamic = parseRotatingQr(rawPayload);
+      // Ingresso do QR dinâmico, buscado uma vez só: a mesma linha segue para a entrada (antes
+      // era buscada de novo). Uma troca do QR no meio da leitura continua barrada pelo token
+      // no WHERE da transição, como no QR fixo.
+      const found = dynamic ? await tx.issuedTicket.findUnique({ where: { code: dynamic.code }, include: ticketForView }) : null;
       if (dynamic) {
-        const found = await tx.issuedTicket.findUnique({ where: { code: dynamic.code }, include: ticketForView });
         if (found && dynamic.wallet && (await walletTotpLocked(tx, found.code, now))) {
           // Travado vale até para o código certo: senão a força bruta só esperaria acertar.
           await record("INVALID", found.eventId === eventId ? found.id : null);
@@ -244,7 +257,7 @@ export async function checkInTicket(
         return { result: "INVALID", note: "STATIC_REFUSED" };
       }
       const ticket = dynamic
-        ? await tx.issuedTicket.findUnique({ where: { code: dynamic.code }, include: ticketForView })
+        ? found
         : parsed
           ? await tx.issuedTicket.findUnique({ where: { validationTokenHash: qrTokenHash(parsed.token) }, include: ticketForView })
           : null;
@@ -331,7 +344,7 @@ export async function checkInTicket(
     ticket: outcome.ticket,
     divergence,
     ...(outcome.opensAt ? { opensAt: outcome.opensAt.toISOString() } : {}),
-    counters: opts.skipCounters ? { admitted: 0, total: 0 } : await counters(db, eventId),
+    ...(opts.skipCounters ? {} : { counters: await counters(db, eventId) }),
   };
 }
 
