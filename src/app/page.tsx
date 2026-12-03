@@ -21,12 +21,12 @@ import { jsonLdHtml, siteJsonLd } from "@/lib/structured-data";
 import { cn } from "@/lib/utils";
 import { db } from "@/server/db";
 import { recommendedEvents } from "@/server/services/catalog";
+import { FEATURED_INITIAL, featuredList, featuredSlides } from "@/features/home/featured";
+import { moreFeaturedSlides } from "@/features/home/actions";
 import {
   cachedCategories,
   cachedEventsInCity,
   cachedExternalEventsInCity,
-  cachedFeaturedEvents,
-  cachedFeaturedExternalEvents,
   cachedFeaturedOrganizers,
   cachedPlatformCommissionRule,
   cachedPublicCity,
@@ -197,12 +197,6 @@ async function HeroCategories() {
   return <CategoryChips tone="hero" compact categories={categories} hrefFor={(slug) => (slug ? `/eventos?categoria=${slug}` : "/eventos")} />;
 }
 
-// Largura do card por breakpoint (1 / 2 / 3 / 4 por tela), para o srcset da capa.
-const CAROUSEL_IMAGE_SIZES = "(min-width: 1280px) 300px, (min-width: 1024px) 33vw, (min-width: 768px) 50vw, 100vw";
-
-/** Carrossel de destaques: até 99 eventos (nativos e externos), do mais próximo ao mais distante. */
-const FEATURED_MAX = 99;
-
 // Sem repetição entre seções: cada seção pula o que já aparece acima dela. Os dados de
 // cada seção são calculados uma vez por requisição (cache do React) e reaproveitados
 // pelas seções de baixo, que carregam em paralelo (Suspense) sem consultar de novo.
@@ -215,12 +209,7 @@ const without = <T extends { slug: string }>(list: T[], skip: Set<string>, max: 
 
 const featuredItems = cache(async () => {
   await connection();
-  // Mesmos critérios de antes: destaque, publicado, de organização aprovada e não encerrado.
-  // Destaques externos (publicados e visíveis) entram junto, por data, e levam ao link externo.
-  const [events, external] = await Promise.all([cachedFeaturedEvents(FEATURED_MAX), cachedFeaturedExternalEvents(FEATURED_MAX)]);
-  return [...events.map((e) => ({ kind: "native" as const, at: e.startsAt.getTime(), e })), ...external.map((e) => ({ kind: "external" as const, at: e.startsAt.getTime(), e }))]
-    .sort((a, b) => a.at - b.at)
-    .slice(0, FEATURED_MAX);
+  return featuredList();
 });
 
 /** O que a primeira tela do carrossel mostra. */
@@ -253,14 +242,9 @@ async function Featured() {
   const items = await featuredItems();
   if (!items.length) return <EventGrid events={[]} emptyText="Nenhum evento em destaque no momento." />;
   return (
-    <EventCarousel label="Eventos em destaque">
-      {items.map((it, i) =>
-        it.kind === "native" ? (
-          <EventCard key={it.e.slug} event={it.e} priority={i < 4} imageSizes={CAROUSEL_IMAGE_SIZES} className="h-full" />
-        ) : (
-          <ExternalEventCard key={`ext-${it.e.slug}`} event={it.e} outbound imageSizes={CAROUSEL_IMAGE_SIZES} className="h-full" />
-        ),
-      )}
+    // Só os primeiros cards no HTML (antes, até 99): o resto o navegador busca depois.
+    <EventCarousel label="Eventos em destaque" loadMore={items.length > FEATURED_INITIAL ? moreFeaturedSlides : undefined}>
+      {featuredSlides(items.slice(0, FEATURED_INITIAL))}
     </EventCarousel>
   );
 }
