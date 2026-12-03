@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Suspense } from "react";
+import { cache, Suspense } from "react";
 import { connection } from "next/server";
 import { Accessibility, BadgeCheck, CalendarDays, CalendarPlus, ChevronRight, Clock, Map as MapIcon, MapPin, Navigation, Share2, ShieldAlert, ShieldCheck, QrCode, Users, Zap, CreditCard } from "lucide-react";
 import { Badge, Card, Skeleton } from "@/components/ui/primitives";
@@ -34,12 +34,18 @@ import { whatsappShareUrl } from "@/lib/utils";
 import { formatBRL } from "@/lib/money";
 import { BRAND } from "@/lib/brand";
 
+/**
+ * Uma leitura do evento por requisição, compartilhada pelos metadados e pelo conteúdo (B2
+ * da auditoria de desempenho: antes eram duas consultas). A imagem de compartilhamento
+ * (opengraph-image) é outra requisição, feita só por quem gera a prévia do link.
+ */
+const loadEvent = cache((slug: string) => getPublicEvent(db, slug));
+
 export async function generateMetadata({ params }: PageProps<"/eventos/[slug]">): Promise<Metadata> {
   const { slug } = await params;
-  const e = await db.event.findFirst({
-    where: { slug, status: { in: ["PUBLISHED", "COMPLETED"] }, organization: { status: "APPROVED" } },
-    select: { title: true, summary: true, isUnlisted: true, city: { select: { name: true, state: true } } },
-  });
+  await connection();
+  // Mesmo critério da página: evento suspenso também sai dos metadados.
+  const e = (await loadEvent(slug))?.event;
   if (!e) return { title: "Evento não encontrado" };
   const where = e.city ? ` em ${e.city.name} – ${e.city.state}` : "";
   return {
@@ -74,7 +80,7 @@ function EventSkeleton() {
 async function EventContent({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   await connection();
-  const data = await getPublicEvent(db, slug);
+  const data = await loadEvent(slug);
   if (!data) notFound();
   const { event, organizer, prices, buyerPaysFee, ended, availability, halfPrice, fixedFee } = data;
   // Igual a retainedFixedFeeCents: só retém com provedor que permite (hoje, o simulado).

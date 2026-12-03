@@ -4,7 +4,8 @@
 // botões voltar/avançar contínuos (do último volta ao primeiro) e avanço automático
 // a cada 5 s, pausado com o mouse em cima, com foco dentro ou depois de qualquer
 // interação, e desligado com prefers-reduced-motion. Os cards vêm prontos do
-// servidor (children); aqui só se controla a rolagem.
+// servidor (children); aqui só se controla a rolagem. Com `loadMore`, o HTML traz só os
+// primeiros cards e o resto chega depois que a página carrega (B3 da auditoria de desempenho).
 import { Children, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -18,8 +19,11 @@ function subscribeReduced(cb: () => void) {
   return () => mq.removeEventListener("change", cb);
 }
 
-export function EventCarousel({ label, children }: { label: string; children: ReactNode }) {
-  const slides = Children.toArray(children);
+export function EventCarousel({ label, children, loadMore }: { label: string; children: ReactNode; loadMore?: () => Promise<ReactNode[]> }) {
+  const initial = Children.toArray(children);
+  const [extra, setExtra] = useState<ReactNode[]>([]);
+  const slides = [...initial, ...Children.toArray(extra)];
+  const total = slides.length;
   const trackRef = useRef<HTMLUListElement>(null);
   const id = useId();
   // No servidor: sem movimento até saber a preferência do navegador.
@@ -35,6 +39,25 @@ export function EventCarousel({ label, children }: { label: string; children: Re
   const pendingTimer = useRef<number | undefined>(undefined);
 
   const playing = overflowing && !reducedMotion && !stopped && !hovered && !focused;
+
+  // O resto dos cards: com o navegador ocioso, depois do carregamento da página.
+  useEffect(() => {
+    if (!loadMore) return;
+    let alive = true;
+    const run = () => {
+      loadMore()
+        .then((more) => alive && setExtra(more))
+        .catch(() => {
+          // Sem o resto: o carrossel segue com os cards que já tem.
+        });
+    };
+    const idle = window.requestIdleCallback ? window.requestIdleCallback(run, { timeout: 3000 }) : window.setTimeout(run, 1500);
+    return () => {
+      alive = false;
+      if (window.cancelIdleCallback) window.cancelIdleCallback(idle);
+      else window.clearTimeout(idle);
+    };
+  }, [loadMore]);
 
   useEffect(() => {
     const track = trackRef.current;
@@ -73,10 +96,10 @@ export function EventCarousel({ label, children }: { label: string; children: Re
       track.scrollTo({ left: target, behavior });
       if (manual) {
         const index = s ? Math.round(target / s) : 0;
-        setAnnounce(`Evento ${Math.min(index + 1, slides.length)} de ${slides.length}`);
+        setAnnounce(`Evento ${Math.min(index + 1, total)} de ${total}`);
       }
     },
-    [reducedMotion, slides.length, step],
+    [reducedMotion, total, step],
   );
 
   useEffect(() => {
