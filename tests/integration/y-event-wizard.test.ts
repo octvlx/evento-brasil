@@ -51,6 +51,9 @@ describe("Y — assistente de criação de evento", () => {
     const { event } = await startEventDraft(db, owner, org.id, { draftKey: "chave-valida-1", title: "Evento", categoryId: category.id });
     const s2 = step2(city.id);
     await expect(saveEventWizardStep(db, owner, event.id, 2, { ...s2, endsAtLocal: s2.startsAtLocal }, { complete: true })).rejects.toThrow("O término deve ser depois do início");
+    // Início no passado: mensagem clara, e não o erro do banco (Event_time_order).
+    const past = { ...s2, startsAtLocal: local(new Date(Date.now() - 2 * DAY)), endsAtLocal: local(new Date(Date.now() - DAY)) };
+    await expect(saveEventWizardStep(db, owner, event.id, 2, past, { complete: false })).rejects.toThrow("A data de início já passou");
     await expect(saveEventWizardStep(db, owner, event.id, 2, { ...s2, locationType: "ONLINE", onlineUrl: "http://inseguro" }, { complete: true })).rejects.toThrow("Use um link https://");
     // Etapa 3 exige a 2 concluída.
     await expect(
