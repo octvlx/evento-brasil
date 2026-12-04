@@ -118,6 +118,12 @@ export async function citiesWithMatchingEvents(db: Db, text: string, opts: Omit<
   return new Set(rows.flatMap((r) => [r.cityId, r.venue?.cityId].filter((x): x is string => !!x)));
 }
 
+// Ordem alfabética de pt-BR em SQL sem depender da collation (produção usa C.UTF-8, que poria
+// "Á…" depois de "Z…"): acentos trocados antes do lower(), que na collation C da libc só mexe em ASCII.
+const ORDER_ACCENTED = ACCENTED + ACCENTED.toUpperCase();
+const ORDER_PLAIN = PLAIN + PLAIN.toUpperCase();
+const alphaKey = (sql: Prisma.Sql) => Prisma.sql`lower(translate(${sql}, ${ORDER_ACCENTED}, ${ORDER_PLAIN}))`;
+
 /** Locais com evento público cujo nome contém o texto (palavra começando com ele). */
 export async function publicVenuesMatching(db: Db, text: string, limit = 4, now = new Date()) {
   const phrase = normalizeSearchText(text);
@@ -127,6 +133,6 @@ export async function publicVenuesMatching(db: Db, text: string, limit = 4, now 
       FROM "Venue" v JOIN "City" c ON c.id = v."cityId"
      WHERE ${norm(Prisma.sql`v.name`)} LIKE ${like(` ${phrase}`)}
        AND EXISTS (SELECT 1 FROM "Event" e JOIN "Organization" o ON o.id = e."organizationId" WHERE e."venueId" = v.id AND ${PUBLIC(now)})
-     ORDER BY v.name ASC
+     ORDER BY ${alphaKey(Prisma.sql`v.name`)} ASC, v.name ASC
      LIMIT ${limit}`;
 }

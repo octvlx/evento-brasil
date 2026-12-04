@@ -25,7 +25,8 @@ async function Content() {
       include: { organization: { select: { name: true } }, event: { select: { title: true } }, _count: { select: { orders: true } } },
       orderBy: { createdAt: "desc" },
     }),
-    db.organization.findMany({ where: { status: "APPROVED" }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    // Ordem alfabética em pt-BR no código: o banco usa collation C (acentos e minúsculas no fim).
+    db.organization.findMany({ where: { status: "APPROVED" }, select: { id: true, name: true } }).then((rows) => rows.sort((a, b) => a.name.localeCompare(b.name, "pt-BR"))),
     db.event.findMany({ where: { status: { in: ["DRAFT", "PENDING_REVIEW", "PUBLISHED"] } }, select: { id: true, title: true }, orderBy: { startsAt: "asc" } }),
   ]);
   const retentionAvailable = getPaymentAdapter().isSimulated;

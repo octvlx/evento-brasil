@@ -340,7 +340,9 @@ const PERM = "events:moderate" as const;
 
 export async function adminListExternalSources(db: Db, admin: Actor) {
   assertAdminPermission(admin, PERM);
-  const sources = await db.externalSource.findMany({ orderBy: { name: "asc" }, include: { _count: { select: { events: true } } } });
+  const sources = await db.externalSource.findMany({ include: { _count: { select: { events: true } } } });
+  // Ordem alfabética em pt-BR no código: o banco usa collation C (acentos e minúsculas no fim).
+  sources.sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
   return sources.map((s) => ({ ...s, hasAdapter: !!adapterFor(s.key) }));
 }
 
