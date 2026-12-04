@@ -69,9 +69,9 @@ async function Content({ searchParams }: { searchParams: Promise<Params> }) {
       <PageTitle title="Vendas e repasses" subtitle="Valores calculados a partir do razão financeiro interno." />
       {fin.includesSimulated && <Alert variant="warning" className="mb-4">Inclui pagamentos simulados de desenvolvimento — não há dinheiro real envolvido.</Alert>}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <StatCard label="Vendas brutas (já com descontos de cupom)" value={formatBRL(fin.grossCents)} />
+        <StatCard label="Vendas brutas (já com descontos de cupom)" value={formatBRL(fin.grossCents)} hint="Total pago pelos compradores, com a taxa de serviço" />
         <StatCard label="Reembolsos e chargebacks" value={formatBRL(fin.refundCents + fin.chargebackCents)} />
-        <StatCard label="Taxas da plataforma" value={formatBRL(fin.platformFeeCents)} />
+        <StatCard label="Taxa de serviço e comissão" value={formatBRL(fin.platformFeeCents)} hint="Inclui a taxa paga pelos compradores; líquida de estornos" />
         <StatCard label="Custos de processamento" value={formatBRL(fin.processingFeeCents)} />
         <StatCard label="A receber (estimado)" value={formatBRL(fin.organizerNetCents)} />
         <StatCard label="Conta de recebimento" value={PAYMENT_ACCOUNT_STATUS[fin.paymentAccountStatus]} />

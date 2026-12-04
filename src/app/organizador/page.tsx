@@ -74,14 +74,14 @@ async function Content() {
         <StatCard label="Eventos" value={String(overview.totalEvents)} hint={`${overview.publishedEvents} publicados · ${dash.pastCount} encerrados`} />
         <StatCard label="Ingressos vendidos" value={String(overview.ticketsSold)} hint={`${overview.ticketsRevoked} cancelados/reembolsados`} />
         <StatCard label="Check-ins" value={String(overview.attendance)} hint={overview.ticketsSold ? `${pct(overview.attendance, overview.ticketsSold)}% de presença` : undefined} />
-        {fin && <StatCard label="Vendas brutas" value={formatBRL(fin.grossCents)} />}
+        {fin && <StatCard label="Vendas brutas" value={formatBRL(fin.grossCents)} hint="Total pago pelos compradores, com a taxa de serviço" />}
       </div>
 
       {fin && (
         <>
           <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <StatCard label="Reembolsos" value={formatBRL(fin.refundCents + fin.chargebackCents)} />
-            <StatCard label="Taxas da plataforma" value={formatBRL(fin.platformFeeCents)} hint="Comissão líquida de estornos" />
+            <StatCard label="Taxa de serviço e comissão" value={formatBRL(fin.platformFeeCents)} hint="Inclui a taxa paga pelos compradores; líquida de estornos" />
             <StatCard label="Custos de processamento" value={formatBRL(fin.processingFeeCents)} />
             <StatCard label="Receita líquida estimada" value={formatBRL(fin.organizerNetCents)} hint="Antes de liquidação pelo provedor" />
           </div>
