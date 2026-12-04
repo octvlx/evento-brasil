@@ -12,7 +12,10 @@ import { DUPLICATE_PAYMENT_FLAG, PaymentNotStartedError, UNTRACKED_PROVIDER_REFU
 import { assertCheckoutReviewed } from "./checkout-review";
 import { financeLog } from "./finance-log";
 import { postProcessingFee, postReversal, postSale, reserveFeeRecoveryCents } from "./ledger";
-import { acquireLateInventoryTx, finalizePaidOrderTx, lockEvent, lockOrder, releaseOrderTx } from "./orders";
+import { acquireLateInventoryTx, finalizePaidOrderTx, lockEvent, lockEventShared, lockOrder, releaseOrderTx } from "./orders";
+
+/** A confirmação sob trava compartilhada encontrou o caso tardio: refaz com a exclusiva. */
+class NeedsExclusiveEventLock extends Error {}
 import { notifyOrderPaid } from "./notifications";
 import { closePendingTransfersTx, confirmRefundTx, OPEN_REFUND_STATUSES, partialRefundCents, processRefund } from "./refunds";
 
@@ -290,8 +293,12 @@ export async function applyPaymentSnapshot(db: Db, adapter: PaymentProviderAdapt
   }
   let followUpRefundId: string | null = null;
 
-  const outcome = await db.$transaction(async (tx): Promise<ApplyOutcome> => {
-    await lockEvent(tx, ref.order.eventId);
+  // Pagamento aprovado de reserva ativa só converte reservado → vendido: trava compartilhada
+  // do evento (orders.ts), sem fila atrás das compras. Os demais avisos, e o pagamento tardio
+  // (estoque a recuperar), usam a exclusiva — o tardio é descoberto já travado e refeito.
+  const apply = (exclusive: boolean) => db.$transaction(async (tx): Promise<ApplyOutcome> => {
+    if (exclusive) await lockEvent(tx, ref.order.eventId);
+    else await lockEventShared(tx, ref.order.eventId);
     await lockOrder(tx, ref.orderId);
     const payment = await tx.payment.findUniqueOrThrow({ where: { id: ref.id } });
     const unsettled = ["PENDING", "FAILED", "CANCELLED", "EXPIRED"].includes(payment.status);
@@ -444,6 +451,8 @@ export async function applyPaymentSnapshot(db: Db, adapter: PaymentProviderAdapt
         let result: ApplyOutcome = "paid";
         if (order.status === "PENDING_PAYMENT") {
           await finalizePaidOrderTx(tx, order, now);
+        } else if (!exclusive) {
+          throw new NeedsExclusiveEventLock();
         } else if (await acquireLateInventoryTx(tx, order, now)) {
           result = "late_paid";
         } else {
@@ -547,6 +556,14 @@ export async function applyPaymentSnapshot(db: Db, adapter: PaymentProviderAdapt
         return "no_change";
     }
   }, TX_OPTIONS);
+  let outcome: ApplyOutcome;
+  try {
+    outcome = await apply(snapshot.status !== "PAID");
+  } catch (error) {
+    if (!(error instanceof NeedsExclusiveEventLock)) throw error;
+    followUpRefundId = null;
+    outcome = await apply(true);
+  }
 
   if (followUpRefundId) await processRefund(db, adapter, followUpRefundId);
   if (outcome === "paid" || outcome === "late_paid") notifyOrderPaid(db, ref.orderId);

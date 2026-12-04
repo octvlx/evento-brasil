@@ -1,9 +1,16 @@
 // Reserva de estoque e criação de pedidos.
 //
-// Ordem de travas (evita deadlock): sempre Event → Order → Coupon.
-// Toda mutação de contadores de TicketType ocorre com a linha do Event
-// travada (SELECT … FOR UPDATE), e CHECKs no banco impedem overselling
-// mesmo que uma regra aqui falhe.
+// Ordem de travas (evita deadlock): sempre Event → Order → Coupon → TicketType,
+// e várias linhas do mesmo tipo de uma vez, em ordem de id.
+// Toda mutação de contadores de TicketType ocorre com a linha do Event travada,
+// e CHECKs no banco impedem overselling mesmo que uma regra aqui falhe. Modos:
+// - FOR UPDATE (`lockEvent`): mudanças de estoque, cancelamento, reembolso, edição,
+//   pagamento tardio — exclui todo o resto.
+// - FOR NO KEY UPDATE (compra, `lockEventForOrderTx`): compras fazem fila entre si
+//   (capacidade do evento, cota de meia e limite por conta somam todos os tipos).
+// - FOR KEY SHARE (`lockEventShared`): confirmação de pagamento de reserva ativa.
+//   Só converte reservado → vendido (soma reservado + vendido não muda), então roda
+//   junto com compras e outras confirmações; disputa só as linhas de tipo e cupom.
 //
 // Cupons (ADR 0002, D4) são trava-folha: um cupom de organização é
 // compartilhado entre eventos, então uma transação que mexe em mais de um
@@ -37,8 +44,30 @@ export async function lockEvent(tx: Tx, eventId: string) {
   await tx.$queryRaw`SELECT id FROM "Event" WHERE id = ${eventId} FOR UPDATE`;
 }
 
+/** Trava compartilhada do evento (FOR KEY SHARE): ver cabeçalho. Exclui só quem tem FOR UPDATE. */
+export async function lockEventShared(tx: Tx, eventId: string) {
+  await tx.$queryRaw`SELECT id FROM "Event" WHERE id = ${eventId} FOR KEY SHARE`;
+}
+
+/** Trava linhas de TicketType do evento numa só instrução, em ordem de id. */
+async function lockTicketTypes(tx: Tx, eventId: string, ids: string[]) {
+  const unique = [...new Set(ids)].sort();
+  if (!unique.length) return;
+  await tx.$queryRaw`SELECT id FROM "TicketType" WHERE "eventId" = ${eventId} AND id IN (${Prisma.join(unique)}) ORDER BY id FOR UPDATE`;
+}
+
+/** Trava, em ordem de id, os pedidos que a compra vai liberar; devolve os tipos das reservas ativas deles. */
+async function lockOrdersToReleaseTx(tx: Tx, where: Prisma.OrderWhereInput): Promise<string[]> {
+  const rows = await tx.order.findMany({ where, select: { id: true } });
+  if (!rows.length) return [];
+  const ids = rows.map((r) => r.id).sort();
+  await tx.$queryRaw`SELECT id FROM "Order" WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`;
+  const types = await tx.ticketInventoryReservation.findMany({ where: { orderId: { in: ids }, status: "ACTIVE" }, select: { ticketTypeId: true }, distinct: ["ticketTypeId"] });
+  return types.map((t) => t.ticketTypeId);
+}
+
 /**
- * `lockEvent` da compra: trava a linha do evento (FOR UPDATE, só ela) e devolve, na mesma
+ * Trava da compra (FOR NO KEY UPDATE, só a linha do evento; ver cabeçalho) e devolve, na mesma
  * consulta, o que createOrder confere — antes eram cinco consultas com o evento já travado
  * (trava, evento, organização, local e conta do Mercado Pago). null se o evento não existe.
  */
@@ -75,7 +104,7 @@ async function lockEventForOrderTx(tx: Tx, eventId: string) {
       LEFT JOIN "Venue" v ON v.id = e."venueId"
       LEFT JOIN "MercadoPagoAccount" m ON m."organizationId" = e."organizationId"
      WHERE e.id = ${eventId}
-       FOR UPDATE OF e`;
+       FOR NO KEY UPDATE OF e`;
   if (!row) return null;
   const date = (d: Date | string) => new Date(d);
   return {
@@ -223,7 +252,11 @@ type OrderWithItems = Prisma.OrderGetPayload<{ include: { items: true } }>;
  */
 export async function finalizePaidOrderTx(tx: Tx, order: OrderWithItems, now = new Date()) {
   if (order.status !== "PENDING_PAYMENT") throw invalidState(`Pedido ${order.publicCode} não está pendente.`);
-  const reservations = await tx.ticketInventoryReservation.findMany({ where: { orderId: order.id, status: "ACTIVE" } });
+  // Uso do cupom: reservado → resgatado (único ponto, inclusive para pedido gratuito).
+  // Cupom antes dos tipos, e tipos em ordem de id (ordem de travas do cabeçalho): a
+  // confirmação roda junto com compras do mesmo evento (trava compartilhada).
+  if (order.couponId) await tx.coupon.update({ where: { id: order.couponId }, data: { timesReserved: { decrement: 1 }, timesRedeemed: { increment: 1 } } });
+  const reservations = await tx.ticketInventoryReservation.findMany({ where: { orderId: order.id, status: "ACTIVE" }, orderBy: { ticketTypeId: "asc" } });
   for (const r of reservations) {
     await tx.ticketType.update({
       where: { id: r.ticketTypeId },
@@ -232,8 +265,6 @@ export async function finalizePaidOrderTx(tx: Tx, order: OrderWithItems, now = n
   }
   await tx.ticketInventoryReservation.updateMany({ where: { orderId: order.id, status: "ACTIVE" }, data: { status: "CONVERTED" } });
   await tx.order.update({ where: { id: order.id }, data: { status: "PAID", paidAt: now } });
-  // Uso do cupom: reservado → resgatado (único ponto, inclusive para pedido gratuito).
-  if (order.couponId) await tx.coupon.update({ where: { id: order.couponId }, data: { timesReserved: { decrement: 1 }, timesRedeemed: { increment: 1 } } });
   await auditHalfPriceSoldTx(tx, order, now, false);
   await issueTicketsTx(tx, order);
 }
@@ -447,14 +478,19 @@ export async function createOrder(db: Db, actor: Actor, raw: CreateOrderInput, o
       if (now < event.salesStartAt) throw new AppError("SALES_CLOSED", "As vendas ainda não começaram.");
       if (now >= event.salesEndAt || now >= event.endsAt) throw new AppError("SALES_CLOSED", "As vendas deste evento foram encerradas.");
 
-      // Cupom: trava, numa só instrução, o cupom pedido e os dos pedidos que esta
-      // transação vai liberar (vencidos do evento e o pendente anterior do comprador).
+      // Pedidos que esta transação vai liberar (vencidos do evento e o pendente anterior do
+      // comprador): travados antes dos cupons (confirmações de pagamento rodam ao mesmo tempo).
+      const toRelease = { eventId: event.id, status: "PENDING_PAYMENT", OR: [{ expiresAt: { lte: now } }, { userId: actor.id }] } satisfies Prisma.OrderWhereInput;
+      const releasedTypeIds = await lockOrdersToReleaseTx(tx, toRelease);
+      // Cupom: trava, numa só instrução, o cupom pedido e os dos pedidos a liberar.
       const couponRef =
         couponCode && COUPON_CODE.test(couponCode)
           ? await tx.coupon.findUnique({ where: { organizationId_code: { organizationId: event.organizationId, code: couponCode } }, select: { id: true } })
           : null;
       if (couponCode && !couponRef) throw couponUnavailable();
-      await lockCouponsOfOrders(tx, { eventId: event.id, status: "PENDING_PAYMENT", OR: [{ expiresAt: { lte: now } }, { userId: actor.id }] }, [couponRef?.id]);
+      await lockCouponsOfOrders(tx, toRelease, [couponRef?.id]);
+      // Tipos que a liberação devolve e os pedidos agora: todos de uma vez, em ordem de id.
+      await lockTicketTypes(tx, event.id, [...releasedTypeIds, ...merged.keys()]);
 
       // Vencidos do evento e, depois, o pendente anterior do comprador (um por usuário/evento),
       // cada grupo liberado em lote (cupons já travados acima).
@@ -590,7 +626,7 @@ export async function createOrder(db: Db, actor: Actor, raw: CreateOrderInput, o
         },
         include: { items: true },
       });
-      for (const l of fees.lines) {
+      for (const l of [...fees.lines].sort((a, b) => (a.ticketTypeId < b.ticketTypeId ? -1 : a.ticketTypeId > b.ticketTypeId ? 1 : 0))) {
         await tx.ticketType.update({ where: { id: l.ticketTypeId }, data: { quantityReserved: { increment: l.quantity } } });
       }
       // Lugar marcado: cada ingresso ocupa o assento escolhido (falha desfaz o pedido inteiro).
