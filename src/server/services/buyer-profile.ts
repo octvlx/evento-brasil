@@ -23,10 +23,20 @@ export async function getBuyerCheckoutProfile(db: Db, actor: Actor) {
     cpfMasked: user.cpfLast2 ? `***.***.***-${user.cpfLast2}` : null,
     birthDate: user.birthDate?.toISOString().slice(0, 10) ?? null,
     personalComplete: !!(user.name && user.cpfEncrypted && user.cpfHash && user.birthDate),
-    address: user.address ? { postalCode: user.address.postalCode, street: user.address.street,
-      number: user.address.number, complement: user.address.complement ?? "", district: user.address.district,
-      city: user.address.city, state: user.address.state } : null,
+    address: toBuyerAddress(user.address),
   };
+}
+
+type StoredAddress = { postalCode: string; street: string; number: string; complement: string | null; district: string; city: string; state: string };
+function toBuyerAddress(address: StoredAddress | null) {
+  return address ? { postalCode: address.postalCode, street: address.street, number: address.number,
+    complement: address.complement ?? "", district: address.district, city: address.city, state: address.state } : null;
+}
+
+/** Endereço salvo do próprio usuário (o mesmo que o checkout usa), ou null. */
+export async function getBuyerAddress(db: Db, actor: Actor) {
+  assertActive(actor);
+  return toBuyerAddress(await db.userAddress.findUnique({ where: { userId: actor.id } }));
 }
 
 export async function saveBuyerPersonalData(db: Db, actor: Actor, raw: unknown) {

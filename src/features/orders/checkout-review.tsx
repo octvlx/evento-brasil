@@ -7,7 +7,7 @@ import { ArrowLeft, CheckCircle2, Pencil } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Alert, Card, Input, Label } from "@/components/ui/primitives";
 import { TermsReaccept } from "@/features/auth/terms-reaccept";
-import { BuyerAddressForm, BuyerPersonalForm } from "@/features/buyer/forms";
+import { BuyerAddressForm, BuyerAddressSummary, BuyerPersonalForm } from "@/features/buyer/forms";
 import type { BuyerCheckoutProfile } from "@/features/buyer/schemas";
 import { formatBRL } from "@/lib/money";
 import { syncAcceptedCartSelection } from "./persistent-cart";
@@ -43,7 +43,7 @@ export function CheckoutReview({ data, profile }: { data: CheckoutReviewData; pr
         {personalEditing ? <BuyerPersonalForm profile={profile} onSaved={finishEditing} onCancel={profile.personalComplete ? cancelEditing : undefined} /> : <dl className="grid gap-3 text-sm sm:grid-cols-2"><div><dt className="text-muted-foreground">Nome completo</dt><dd className="font-medium">{profile.name}</dd></div><div><dt className="text-muted-foreground">E-mail</dt><dd className="break-all font-medium">{profile.email}</dd></div><div><dt className="text-muted-foreground">CPF</dt><dd className="font-medium">{profile.cpfMasked ?? "A completar"}</dd></div><div><dt className="text-muted-foreground">Data de nascimento</dt><dd className="font-medium">{profile.birthDate ? profile.birthDate.split("-").reverse().join("/") : "A completar"}</dd></div></dl>}
       </Section>
       <Section title="Endereço" edit={profile.address && !addressEditing ? () => setEditing("address") : undefined} editLabel="Editar endereço">
-        {addressEditing ? <BuyerAddressForm profile={profile} onSaved={finishEditing} onCancel={profile.address ? cancelEditing : undefined} /> : profile.address ? <address className="space-y-1 text-sm not-italic"><p className="font-medium">{profile.address.street}, {profile.address.number}</p>{profile.address.complement && <p>{profile.address.complement}</p>}<p>{profile.address.district} — {profile.address.city}/{profile.address.state}</p><p>CEP: {profile.address.postalCode.replace(/^(\d{5})(\d{3})$/, "$1-$2")}</p><p className="pt-2 text-xs text-muted-foreground">Endereço salvo para suas próximas compras.</p></address> : <p className="text-sm text-muted-foreground">{profile.personalComplete ? "Cadastre seu endereço para esta primeira compra." : "Complete seus dados pessoais para cadastrar o endereço da primeira compra."}</p>}
+        {addressEditing ? <BuyerAddressForm address={profile.address} onSaved={finishEditing} onCancel={profile.address ? cancelEditing : undefined} /> : profile.address ? <BuyerAddressSummary address={profile.address} note="Endereço salvo para suas próximas compras. Você também pode alterá-lo em Minha conta." /> : <p className="text-sm text-muted-foreground">{profile.personalComplete ? "Cadastre seu endereço para esta primeira compra." : "Complete seus dados pessoais para cadastrar o endereço da primeira compra."}</p>}
       </Section>
       <Section title="Seus ingressos" edit={editing !== "tickets" ? () => setEditing("tickets") : undefined} editLabel="Alterar ingressos">
         <h3 className="font-semibold">{data.event.title}</h3><p className="mt-1 text-sm text-muted-foreground">{data.event.dateLabel}</p><p className="text-sm text-muted-foreground">{data.event.venueLabel}{data.event.locationLabel ? ` · ${data.event.locationLabel}` : ""}</p>
