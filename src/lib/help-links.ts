@@ -6,3 +6,12 @@ export const PUBLISH_EVENT_INFO_HREF = "/publique-seu-evento";
 
 /** "Começar a publicar": cadastro de organizador (pede login e volta; quem já organiza vai para o painel). */
 export const START_PUBLISHING_HREF = "/organizador/cadastro";
+
+/** Painel do organizador (pede login). */
+export const ORGANIZER_DASHBOARD_HREF = "/organizador";
+
+/** Ajuda do Mercado Pago sobre tarifas e prazos para receber o dinheiro das vendas. */
+export const MP_FEES_HELP_URL = "https://www.mercadopago.com.br/ajuda/33399";
+
+/** Central de ajuda, grupo de perguntas de organizadores. */
+export const HELP_FOR_ORGANIZERS_HREF = "/ajuda#para-organizadores";

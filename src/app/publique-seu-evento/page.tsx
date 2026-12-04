@@ -23,7 +23,7 @@ import { PayoutSimulator } from "@/features/fees/payout-simulator";
 import { ProducerLeadForm } from "@/features/producer-leads/lead-form";
 import { OrganizerOriginCapture } from "@/features/producer-leads/origin-capture";
 import { BRAND } from "@/lib/brand";
-import { START_PUBLISHING_HREF } from "@/lib/help-links";
+import { HELP_FOR_ORGANIZERS_HREF, START_PUBLISHING_HREF } from "@/lib/help-links";
 import { formatBRL } from "@/lib/money";
 import { db } from "@/server/db";
 import { getPaymentAdapter } from "@/server/payments";
@@ -234,6 +234,13 @@ export default function PublishEventPage() {
             </details>
           ))}
         </div>
+        <p className="mt-4 text-sm text-muted-foreground">
+          Mais respostas sobre Mercado Pago, repasses, estornos, portaria offline, lugar marcado e cupons na{" "}
+          <Link href={HELP_FOR_ORGANIZERS_HREF} className="font-semibold text-secondary underline-offset-2 hover:underline">
+            Central de ajuda para organizadores
+          </Link>
+          .
+        </p>
       </section>
 
       {/* Captação: quem quer conversar antes de se cadastrar. */}

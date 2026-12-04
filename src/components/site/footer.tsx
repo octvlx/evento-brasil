@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import { CANCEL_HELP_HREF, PUBLISH_EVENT_INFO_HREF } from "@/lib/help-links";
+import { CANCEL_HELP_HREF, HELP_FOR_ORGANIZERS_HREF, PUBLISH_EVENT_INFO_HREF } from "@/lib/help-links";
 import { BRAND } from "@/lib/brand";
 import { Logo } from "./logo";
 import { ConsentPreferencesButton } from "@/features/tracking/ad-tracking";
@@ -51,7 +51,7 @@ export function SiteFooter() {
               links={[
                 [PUBLISH_EVENT_INFO_HREF, "Publique seu evento"],
                 ["/organizador", "Painel do organizador"],
-                ["/ajuda#taxas", "Taxas e repasses"],
+                [HELP_FOR_ORGANIZERS_HREF, "Ajuda para organizadores"],
               ]}
             />
             <FooterCol
