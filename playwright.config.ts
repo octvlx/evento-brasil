@@ -25,7 +25,7 @@ export default defineConfig({
   },
   projects: [
     { name: "desktop", use: { ...devices["Desktop Edge"], channel: channel === "chromium" ? undefined : channel } },
-    { name: "mobile", use: { ...devices["Pixel 7"], channel: channel === "chromium" ? undefined : channel }, testMatch: /public\.spec\.ts/ },
+    { name: "mobile", use: { ...devices["Pixel 7"], channel: channel === "chromium" ? undefined : channel }, testMatch: /(public|help-center)\.spec\.ts/ },
   ],
   webServer: {
     command: `npm run dev -- --port ${port}`,
