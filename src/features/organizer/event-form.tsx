@@ -11,6 +11,7 @@ import { eventInputSchema, type EventInput } from "@/features/schemas";
 import { BR_TIMEZONES } from "@/lib/br";
 import { lookupVenuePostalCodeAction, saveEventAction, uploadCoverAction } from "./actions";
 import { MunicipalityCombobox } from "./municipality-combobox";
+import { SalesUntilEventEndButton } from "./sales-until-event-end";
 import { CHANGE_REASON_MIN, CHANGE_REASON_REQUIRED, REFUND_WINDOW_DAYS_AFTER_CHANGE } from "./event-change-rules";
 
 /** Evento publicado com pedido pago: estado atual do que torna uma edição relevante (R8). */
@@ -45,7 +46,7 @@ export function EventForm({ eventId, defaults, categories, venues, locked, relev
   const locationType = useWatch({ control: form.control, name: "locationType" });
   const cover = useWatch({ control: form.control, name: "coverImageUrl" });
   const mapImage = useWatch({ control: form.control, name: "mapImageUrl" });
-  const [startsAtLocal, timezone, venueId] = useWatch({ control: form.control, name: ["startsAtLocal", "timezone", "venueId"] });
+  const [startsAtLocal, endsAtLocal, timezone, venueId] = useWatch({ control: form.control, name: ["startsAtLocal", "endsAtLocal", "timezone", "venueId"] });
   const [reasonRequested, setReasonRequested] = useState(false);
   // Prévia no navegador; quem decide é o servidor (que também compara cidade do local).
   const relevant =
@@ -250,6 +251,14 @@ export function EventForm({ eventId, defaults, categories, venues, locked, relev
           <div key={name}>
             <Label htmlFor={name}>{label} (horário local)</Label>
             <Input id={name} type="datetime-local" className="mt-1.5" {...field(name)} {...form.register(name)} />
+            {name === "salesEndLocal" && !locked && (
+              <SalesUntilEventEndButton
+                id={name}
+                eventEndLocal={endsAtLocal}
+                missingHint="Preencha o término do evento para usar este atalho."
+                onPick={(v) => form.setValue("salesEndLocal", v, { shouldDirty: true, shouldValidate: form.formState.isSubmitted })}
+              />
+            )}
             <FieldError message={errors[name]?.message} />
           </div>
         ))}

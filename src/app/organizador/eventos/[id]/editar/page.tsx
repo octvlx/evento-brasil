@@ -143,6 +143,7 @@ async function Content({ params }: { params: Promise<{ id: string }> }) {
         <TicketTypesManager
           eventId={event.id}
           locked={locked}
+          eventEndLocal={utcToZonedLocalInput(event.endsAt, tz)}
           items={event.ticketTypes.map((t) => ({
             id: t.id,
             name: t.name,

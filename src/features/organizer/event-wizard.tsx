@@ -7,7 +7,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, useTransition, type ReactNode } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { AlertTriangle, Check, CheckCircle2, CloudOff, Eye, Loader2, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Alert, Card } from "@/components/ui/primitives";
@@ -95,6 +95,7 @@ export function EventWizard(props: Props) {
   const router = useRouter();
   const [navigating, startNav] = useTransition();
   const form = useForm<WizardValues>({ defaultValues: initial });
+  const endsAtLocal = useWatch({ control: form.control, name: "endsAtLocal" });
   const hydrated = useHydrated();
   const [errors, setErrors] = useState<Errors>({});
   const [state, setState] = useState<SaveState>({ kind: "idle" });
@@ -459,7 +460,7 @@ export function EventWizard(props: Props) {
               Tipos de ingresso
             </h3>
             <TicketTips />
-            <TicketTypesManager eventId={eventId} items={props.ticketTypes} estimates={props.estimates} allowDuplicate />
+            <TicketTypesManager eventId={eventId} items={props.ticketTypes} estimates={props.estimates} eventEndLocal={endsAtLocal} allowDuplicate />
           </section>
         )}
 
