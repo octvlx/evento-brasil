@@ -1,5 +1,7 @@
 // Mapa de assentos (lugar marcado) por tipo de ingresso, em grade: fileiras (A, B, C…)
-// com N assentos numerados. O estoque do tipo continua nos contadores de TicketType
+// com faixas de assentos numerados ("A, do 11 ao 20"). Um assento físico (fileira +
+// número) pertence a um só tipo de ingresso do evento: o serviço recusa o conflito sob a
+// trava do evento. O estoque do tipo continua nos contadores de TicketType
 // (quantityTotal = assentos não bloqueados); o assento é a restrição a mais: cada
 // unidade reservada ou vendida ocupa um assento (Seat.orderItemId + sequence), sempre
 // sob a trava do evento, como a reserva de estoque. Ver createOrder/releaseOrderTx.
@@ -14,46 +16,46 @@ import { computeHalfPriceState } from "@/features/half-price/quota";
 import { halfPriceSnapshot, loadHalfPriceStateTx } from "./half-price";
 import { EDITABLE, assertNotSuspended, guardStockChange } from "./events";
 import { reachableEventWhere } from "./catalog";
+import { MAX_RANGES_PER_ROW, MAX_SEAT_NUMBER, MAX_SEATS_PER_TYPE, describeSeats, planSeatRows } from "@/features/seats/seat-ranges";
 
-export const MAX_SEATS_PER_TYPE = 5000;
-export const MAX_SEATS_PER_ROW = 200;
+export { MAX_SEATS_PER_ROW, MAX_SEATS_PER_TYPE, seatLabel } from "@/features/seats/seat-ranges";
+
+const rangeSchema = z.object({
+  from: z.number({ error: "Informe o primeiro assento da faixa." }).int("Use números inteiros nas faixas.").min(1, "Os assentos começam no 1.").max(MAX_SEAT_NUMBER, `O maior número de assento aceito é ${MAX_SEAT_NUMBER}.`),
+  to: z.number({ error: "Informe o último assento da faixa." }).int("Use números inteiros nas faixas.").min(1, "Os assentos começam no 1.").max(MAX_SEAT_NUMBER, `O maior número de assento aceito é ${MAX_SEAT_NUMBER}.`),
+});
 
 export const seatGridSchema = z.object({
+  /** Fileiras com uma ou mais faixas "do assento X ao Y" (ex.: A, do 11 ao 20). */
   rows: z
     .array(
       z.object({
-        row: z
-          .string()
-          .trim()
-          .toUpperCase()
-          .regex(/^[A-Z0-9]{1,3}$/, "Fileira: até 3 letras ou números (ex.: A, B, AA)."),
-        seats: z.number().int().min(1).max(MAX_SEATS_PER_ROW),
+        row: z.string().trim().toUpperCase(),
+        ranges: z.array(rangeSchema).max(MAX_RANGES_PER_ROW),
       }),
     )
     .min(1, "Inclua ao menos uma fileira.")
     .max(200),
   /** Rótulos dos assentos bloqueados (ex.: "A1"): sem venda (corredor, câmera, cortesia). */
   blocked: z.array(z.string().trim().toUpperCase().max(8)).max(MAX_SEATS_PER_TYPE).default([]),
+  /**
+   * Confirmação explícita de que a quantidade do tipo passa a ser o número de assentos à
+   * venda. Obrigatória (e igual a esse número) sempre que o mapa muda a quantidade.
+   */
+  confirmQuantityTotal: z.number().int().min(0).optional(),
 });
 export type SeatGridInput = z.input<typeof seatGridSchema>;
 
-export const seatLabel = (row: string, number: number) => `${row}${number}`;
-
 type Desired = { row: string; number: number; label: string; blocked: boolean };
 
-/** Grade validada → lista de assentos. Fileira repetida, total alto demais ou bloqueio inexistente são recusados. */
+/** Grade validada → lista de assentos. Faixa inválida, sobreposta, total alto demais ou bloqueio inexistente são recusados. */
 export function expandSeatGrid(raw: SeatGridInput): Desired[] {
   const parsed = seatGridSchema.safeParse(raw);
   if (!parsed.success) throw new AppError("VALIDATION", parsed.error.issues[0]?.message ?? "Grade de assentos inválida.");
   const { rows, blocked } = parsed.data;
-  const names = new Set<string>();
-  for (const r of rows) {
-    if (names.has(r.row)) throw new AppError("VALIDATION", `Fileira ${r.row} repetida.`);
-    names.add(r.row);
-  }
-  const total = rows.reduce((s, r) => s + r.seats, 0);
-  if (total > MAX_SEATS_PER_TYPE) throw new AppError("VALIDATION", `No máximo ${MAX_SEATS_PER_TYPE} assentos por tipo de ingresso.`);
-  const seats = rows.flatMap((r) => Array.from({ length: r.seats }, (_, i) => ({ row: r.row, number: i + 1, label: seatLabel(r.row, i + 1), blocked: false })));
+  const plan = planSeatRows(rows);
+  if (!plan.ok) throw new AppError("VALIDATION", plan.error);
+  const seats: Desired[] = plan.seats.map((s) => ({ ...s, blocked: false }));
   const byLabel = new Map(seats.map((s) => [s.label, s]));
   for (const label of new Set(blocked)) {
     const seat = byLabel.get(label);
@@ -64,16 +66,21 @@ export function expandSeatGrid(raw: SeatGridInput): Desired[] {
   return seats;
 }
 
+const seatKey = (row: string, number: number) => `${row}\u0000${number}`;
+
 /**
  * Define (ou redefine) a grade de assentos do tipo e liga o lugar marcado.
  * - Tipo sem pedidos: a grade é livre.
  * - Com pedidos: só se o tipo já era de lugar marcado; assentos ocupados (reservados ou
  *   vendidos) não podem sumir nem ser bloqueados.
+ * - Nenhum assento (fileira + número) pode já existir em outro tipo do mesmo evento.
  * O estoque (quantityTotal) passa a ser o número de assentos à venda, sem ficar abaixo de
- * vendidos + reservados e sem invadir a cota legal de meia-entrada (L7c).
+ * vendidos + reservados e sem invadir a cota legal de meia-entrada (L7c). Se isso muda a
+ * quantidade do tipo, a chamada precisa confirmar o novo valor (`confirmQuantityTotal`).
  */
 export async function setSeatGrid(db: Db, actor: Actor, ticketTypeId: string, raw: SeatGridInput) {
   const desired = expandSeatGrid(raw);
+  const confirmQuantityTotal = raw.confirmQuantityTotal;
   const tt0 = await db.ticketType.findUnique({ where: { id: ticketTypeId }, select: { eventId: true } });
   if (!tt0) throw notFound("Tipo de ingresso não encontrado.");
   const { organizationId } = await assertEventPermission(db, actor, tt0.eventId, "event:write");
@@ -87,6 +94,25 @@ export async function setSeatGrid(db: Db, actor: Actor, ticketTypeId: string, ra
       const hasOrders = (await tx.orderItem.count({ where: { ticketTypeId } })) > 0;
       if (hasOrders && !tt.seated) throw new AppError("VALIDATION", "Este ingresso já tem pedidos sem lugar marcado; crie outro tipo de ingresso para vender assentos.");
 
+      // Um assento físico só pode estar num tipo de ingresso do evento. A trava do evento
+      // serializa as gravações de grade, então a leitura abaixo não fica velha.
+      const rowNames = [...new Set(desired.map((d) => d.row))];
+      const elsewhere = await tx.seat.findMany({
+        where: { eventId: tt.eventId, ticketTypeId: { not: ticketTypeId }, row: { in: rowNames } },
+        select: { row: true, number: true, ticketType: { select: { name: true } } },
+      });
+      const owner = new Map(elsewhere.map((s) => [seatKey(s.row, s.number), s.ticketType.name]));
+      const clashes = desired.filter((d) => owner.has(seatKey(d.row, d.number)));
+      if (clashes.length) {
+        const byType = new Map<string, Desired[]>();
+        for (const c of clashes) {
+          const name = owner.get(seatKey(c.row, c.number))!;
+          byType.set(name, [...(byType.get(name) ?? []), c]);
+        }
+        const list = [...byType].map(([name, seats]) => `${describeSeats(seats)} (ingresso "${name}")`).join("; ");
+        throw new AppError("VALIDATION", `Estes assentos já estão em outro tipo de ingresso deste evento: ${list}. Cada assento só pode ser vendido por um tipo; escolha outra fileira ou outra faixa.`);
+      }
+
       const existing = await tx.seat.findMany({ where: { ticketTypeId } });
       const want = new Map(desired.map((d) => [d.label, d]));
       const occupied = existing.filter((s) => s.orderItemId);
@@ -98,6 +124,12 @@ export async function setSeatGrid(db: Db, actor: Actor, ticketTypeId: string, ra
       const forSale = desired.filter((d) => !d.blocked).length;
       if (forSale < tt.quantitySold + tt.quantityReserved)
         throw new AppError("VALIDATION", `Assentos à venda insuficientes: há ${tt.quantitySold + tt.quantityReserved} vendidos ou reservados.`);
+      // O mapa define a quantidade do tipo; mudar a quantidade exige confirmação explícita.
+      if (forSale !== tt.quantityTotal && confirmQuantityTotal !== forSale)
+        throw new AppError(
+          "VALIDATION",
+          `O mapa tem ${forSale} ${forSale === 1 ? "assento" : "assentos"} à venda e "${tt.name}" tem quantidade ${tt.quantityTotal}. Confirme a mudança da quantidade para ${forSale} ou ajuste o mapa (bloqueie ou remova assentos).`,
+        );
 
       // Meia-entrada (L7c): o novo estoque não pode invadir a cota legal.
       const now = new Date();
@@ -179,34 +211,58 @@ function toRows(seats: { id: string; row: string; number: number; label: string;
 export async function publicSeatMap(db: Db, ticketTypeId: string, now = new Date()) {
   const tt = await db.ticketType.findFirst({
     where: { id: ticketTypeId, seated: true, isHidden: false, event: reachableEventWhere(now) },
-    select: { id: true, name: true },
+    select: { id: true, name: true, eventId: true },
   });
   if (!tt) return null;
-  const seats = await db.seat.findMany({
-    where: { ticketTypeId },
-    orderBy: [{ createdAt: "asc" }, { row: "asc" }, { number: "asc" }],
-    select: { id: true, row: true, number: true, label: true, blocked: true, orderItem: { select: { order: { select: { status: true, expiresAt: true } } } } },
-  });
+  const order = { select: { order: { select: { status: true, expiresAt: true } } } } as const;
+  const [seats, twins] = await Promise.all([
+    db.seat.findMany({
+      where: { ticketTypeId },
+      orderBy: [{ createdAt: "asc" }, { row: "asc" }, { number: "asc" }],
+      select: { id: true, row: true, number: true, label: true, blocked: true, orderItem: order },
+    }),
+    // Mapas antigos podem repetir o mesmo assento em dois tipos: ocupado num, ocupado no outro.
+    db.seat.findMany({ where: { eventId: tt.eventId, ticketTypeId: { not: tt.id }, orderItemId: { not: null } }, select: { row: true, number: true, orderItem: order } }),
+  ]);
+  const held = (o: { status: string; expiresAt: Date } | undefined) => !!o && !(o.status === "PENDING_PAYMENT" && o.expiresAt <= now);
+  const takenElsewhere = new Set(twins.filter((s) => held(s.orderItem?.order)).map((s) => seatKey(s.row, s.number)));
   return {
     ticketTypeId: tt.id,
     name: tt.name,
     rows: toRows(
-      seats.map((s) => {
-        const o = s.orderItem?.order;
-        const expiredHold = o?.status === "PENDING_PAYMENT" && o.expiresAt <= now;
-        return { ...s, status: s.blocked ? "BLOCKED" : o && !expiredHold ? "TAKEN" : "FREE" };
-      }),
+      seats.map((s) => ({
+        ...s,
+        status: s.blocked ? "BLOCKED" : held(s.orderItem?.order) || takenElsewhere.has(seatKey(s.row, s.number)) ? "TAKEN" : "FREE",
+      })),
     ),
   };
 }
 
 /** Grade atual para o editor do organizador (inclui quais assentos estão ocupados). */
 export async function organizerSeatGrid(db: Db, actor: Actor, ticketTypeId: string) {
-  const tt = await db.ticketType.findUnique({ where: { id: ticketTypeId }, select: { eventId: true, seated: true } });
+  const tt = await db.ticketType.findUnique({
+    where: { id: ticketTypeId },
+    select: { eventId: true, seated: true, name: true, quantityTotal: true, quantitySold: true, quantityReserved: true },
+  });
   if (!tt) throw notFound("Tipo de ingresso não encontrado.");
   await assertEventPermission(db, actor, tt.eventId, "event:write");
-  const seats = await db.seat.findMany({ where: { ticketTypeId }, orderBy: [{ createdAt: "asc" }, { row: "asc" }, { number: "asc" }] });
-  return { seated: tt.seated, rows: toRows(seats.map((s) => ({ ...s, status: s.blocked ? "BLOCKED" : s.orderItemId ? "TAKEN" : "FREE" }))) };
+  const [seats, others] = await Promise.all([
+    db.seat.findMany({ where: { ticketTypeId }, orderBy: [{ createdAt: "asc" }, { row: "asc" }, { number: "asc" }] }),
+    // Assentos de outros tipos do mesmo evento: o editor mostra em cinza, sem edição.
+    db.seat.findMany({
+      where: { eventId: tt.eventId, ticketTypeId: { not: ticketTypeId } },
+      orderBy: [{ createdAt: "asc" }, { row: "asc" }, { number: "asc" }],
+      select: { row: true, number: true, label: true, ticketType: { select: { name: true } } },
+    }),
+  ]);
+  return {
+    seated: tt.seated,
+    ticketTypeName: tt.name,
+    quantityTotal: tt.quantityTotal,
+    committed: tt.quantitySold + tt.quantityReserved,
+    rows: toRows(seats.map((s) => ({ ...s, status: s.blocked ? "BLOCKED" : s.orderItemId ? "TAKEN" : "FREE" }))),
+    others: others.map((s) => ({ row: s.row, number: s.number, label: s.label, ticketTypeName: s.ticketType.name })),
+  };
 }
 
 export { claimSeatsTx, releaseSeatsTx, seatLabelsFor } from "./seat-holds";

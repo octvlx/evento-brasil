@@ -15,7 +15,7 @@ async function seatedEvent() {
   const org = await makeOrg(owner);
   const event = await makeEvent(org, { tickets: [{ name: "Plateia", priceCents: 5000, quantityTotal: 1 }, { name: "Pista", priceCents: 3000, quantityTotal: 50 }] });
   const [plateia, pista] = event.ticketTypes;
-  await setSeatGrid(db, owner, plateia.id, { rows: [{ row: "A", seats: 5 }, { row: "B", seats: 5 }], blocked: ["B5"] });
+  await setSeatGrid(db, owner, plateia.id, { rows: [{ row: "A", ranges: [{ from: 1, to: 5 }] }, { row: "B", ranges: [{ from: 1, to: 5 }] }], blocked: ["B5"], confirmQuantityTotal: 9 });
   const seats = new Map((await db.seat.findMany({ where: { ticketTypeId: plateia.id } })).map((s) => [s.label, s.id]));
   return { owner, event, plateia, pista, seat: (label: string) => seats.get(label)! };
 }
@@ -24,14 +24,14 @@ const order = (user: Awaited<ReturnType<typeof makeUser>>, eventId: string, item
 
 describe("grade de assentos", () => {
   it("expande fileiras, valida e recusa grade inválida", () => {
-    expect(expandSeatGrid({ rows: [{ row: "a", seats: 2 }], blocked: ["A2"] })).toEqual([
+    expect(expandSeatGrid({ rows: [{ row: "a", ranges: [{ from: 1, to: 2 }] }], blocked: ["A2"] })).toEqual([
       { row: "A", number: 1, label: "A1", blocked: false },
       { row: "A", number: 2, label: "A2", blocked: true },
     ]);
-    expect(() => expandSeatGrid({ rows: [{ row: "A", seats: 2 }, { row: "A", seats: 3 }] })).toThrow(/repetida/);
-    expect(() => expandSeatGrid({ rows: [{ row: "A", seats: 2 }], blocked: ["C9"] })).toThrow(/não existe/);
-    expect(() => expandSeatGrid({ rows: [{ row: "A", seats: 1 }], blocked: ["A1"] })).toThrow(/ao menos um/);
-    expect(() => expandSeatGrid({ rows: [{ row: "A-1", seats: 1 }] })).toThrow(/Fileira/);
+    expect(() => expandSeatGrid({ rows: [{ row: "A", ranges: [{ from: 1, to: 2 }] }, { row: "A", ranges: [{ from: 1, to: 3 }] }] })).toThrow(/repetida/);
+    expect(() => expandSeatGrid({ rows: [{ row: "A", ranges: [{ from: 1, to: 2 }] }], blocked: ["C9"] })).toThrow(/não existe/);
+    expect(() => expandSeatGrid({ rows: [{ row: "A", ranges: [{ from: 1, to: 1 }] }], blocked: ["A1"] })).toThrow(/ao menos um/);
+    expect(() => expandSeatGrid({ rows: [{ row: "A-1", ranges: [{ from: 1, to: 1 }] }] })).toThrow(/Fileira/);
   });
 
   it("liga o lugar marcado: estoque = assentos à venda; o formulário não muda o estoque", async () => {
@@ -50,6 +50,74 @@ describe("grade de assentos", () => {
     expect(JSON.stringify(map)).not.toMatch(/orderItemId|userId|email/);
     // Reserva vencida (ainda não liberada pelo job) já aparece livre.
     expect((await publicSeatMap(db, plateia.id, later(16)))!.rows[0].seats[0].status).toBe("FREE");
+  });
+});
+
+describe("faixas e conflitos entre tipos do mesmo evento", () => {
+  const grid = (row: string, from: number, to: number, confirmQuantityTotal?: number) => ({ rows: [{ row, ranges: [{ from, to }] }], confirmQuantityTotal });
+
+  it("fileira com faixa que não começa no 1 e várias faixas; faixa inválida é recusada", async () => {
+    const owner = await makeUser();
+    const event = await makeEvent(await makeOrg(owner), { tickets: [{ name: "Plateia", priceCents: 5000, quantityTotal: 12 }] });
+    const [t] = event.ticketTypes;
+    await expect(setSeatGrid(db, owner, t.id, grid("A", 20, 11))).rejects.toThrow(/faixa inválida "do 20 ao 11"/);
+    await expect(setSeatGrid(db, owner, t.id, { rows: [{ row: "A", ranges: [{ from: 11, to: 20 }, { from: 15, to: 22 }] }] })).rejects.toThrow(/se sobrepõem/);
+    await setSeatGrid(db, owner, t.id, { rows: [{ row: "A", ranges: [{ from: 11, to: 20 }, { from: 31, to: 32 }] }] });
+    const labels = (await db.seat.findMany({ where: { ticketTypeId: t.id }, orderBy: { number: "asc" } })).map((s) => s.label);
+    expect(labels).toEqual(["A11", "A12", "A13", "A14", "A15", "A16", "A17", "A18", "A19", "A20", "A31", "A32"]);
+  });
+
+  it("recusa no servidor assento (fileira + número) que já está em outro tipo do evento", async () => {
+    const owner = await makeUser();
+    const event = await makeEvent(await makeOrg(owner), { tickets: [{ name: "Gratuito", priceCents: 0, quantityTotal: 10 }, { name: "PIX", priceCents: 100, quantityTotal: 5 }] });
+    const [gratuito, pix] = event.ticketTypes;
+    await setSeatGrid(db, owner, gratuito.id, grid("A", 1, 10));
+    await expect(setSeatGrid(db, owner, pix.id, grid("A", 6, 10))).rejects.toThrow(/A6 a A10 \(ingresso "Gratuito"\)/);
+    expect(await db.seat.count({ where: { ticketTypeId: pix.id } })).toBe(0);
+    // Mesma fileira, outra faixa: livre. Outra fileira com os mesmos números: livre.
+    await setSeatGrid(db, owner, pix.id, grid("A", 11, 15));
+    await setSeatGrid(db, owner, pix.id, grid("B", 1, 5));
+    // E o primeiro tipo também não pode invadir o que agora é do segundo.
+    await expect(setSeatGrid(db, owner, gratuito.id, { rows: [{ row: "A", ranges: [{ from: 1, to: 10 }] }, { row: "B", ranges: [{ from: 5, to: 5 }] }], confirmQuantityTotal: 11 })).rejects.toThrow(/B5 \(ingresso "PIX"\)/);
+  });
+
+  it("duas gravações simultâneas do mesmo assento em tipos diferentes: só uma vale", async () => {
+    const owner = await makeUser();
+    const event = await makeEvent(await makeOrg(owner), { tickets: [{ name: "Um", priceCents: 0, quantityTotal: 4 }, { name: "Dois", priceCents: 0, quantityTotal: 4 }] });
+    const results = await Promise.allSettled(event.ticketTypes.map((t) => setSeatGrid(db, owner, t.id, grid("C", 1, 4))));
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(await db.seat.count({ where: { eventId: event.id } })).toBe(4);
+  });
+
+  it("mapa que muda a quantidade do tipo exige confirmação explícita do novo valor", async () => {
+    const owner = await makeUser();
+    const event = await makeEvent(await makeOrg(owner), { tickets: [{ name: "PIX", priceCents: 100, quantityTotal: 5 }] });
+    const [t] = event.ticketTypes;
+    await expect(setSeatGrid(db, owner, t.id, grid("A", 1, 8))).rejects.toThrow(/O mapa tem 8 assentos à venda e "PIX" tem quantidade 5/);
+    await expect(setSeatGrid(db, owner, t.id, grid("A", 1, 8, 7))).rejects.toThrow(/Confirme/);
+    expect(await db.seat.count({ where: { ticketTypeId: t.id } })).toBe(0);
+    // Igual à quantidade: sem confirmação. Bloquear o excesso também resolve.
+    await setSeatGrid(db, owner, t.id, grid("A", 1, 5));
+    await setSeatGrid(db, owner, t.id, { rows: [{ row: "A", ranges: [{ from: 1, to: 8 }] }], blocked: ["A6", "A7", "A8"] });
+    expect((await db.ticketType.findUniqueOrThrow({ where: { id: t.id } })).quantityTotal).toBe(5);
+    await setSeatGrid(db, owner, t.id, grid("A", 1, 8, 8));
+    expect((await db.ticketType.findUniqueOrThrow({ where: { id: t.id } })).quantityTotal).toBe(8);
+  });
+
+  it("mapa antigo com o mesmo assento em dois tipos: vendido num, não vende no outro", async () => {
+    const owner = await makeUser();
+    const event = await makeEvent(await makeOrg(owner), { tickets: [{ name: "Gratuito", priceCents: 0, quantityTotal: 3 }, { name: "Meia", priceCents: 2000, quantityTotal: 3 }] });
+    const [a, b] = event.ticketTypes;
+    await setSeatGrid(db, owner, a.id, grid("A", 1, 3));
+    // Grava direto no banco, como os mapas salvos antes desta regra.
+    await db.seat.createMany({ data: [1, 2, 3].map((n) => ({ eventId: event.id, ticketTypeId: b.id, row: "A", number: n, label: `A${n}` })) });
+    await db.ticketType.update({ where: { id: b.id }, data: { seated: true } });
+    const seatOfType = async (typeId: string, label: string) => (await db.seat.findFirstOrThrow({ where: { ticketTypeId: typeId, label } })).id;
+    await order(await makeUser(), event.id, [{ ticketTypeId: a.id, quantity: 1, seatIds: [await seatOfType(a.id, "A1")] }]);
+    await expect(order(await makeUser(), event.id, [{ ticketTypeId: b.id, quantity: 1, seatIds: [await seatOfType(b.id, "A1")] }])).rejects.toMatchObject({ code: "SOLD_OUT" });
+    const map = await publicSeatMap(db, b.id);
+    expect(map!.rows[0].seats.map((s) => [s.label, s.status])).toEqual([["A1", "TAKEN"], ["A2", "FREE"], ["A3", "FREE"]]);
+    await order(await makeUser(), event.id, [{ ticketTypeId: b.id, quantity: 1, seatIds: [await seatOfType(b.id, "A2")] }]);
   });
 });
 
@@ -122,20 +190,20 @@ describe("edição da grade depois de vendas", () => {
   it("assento ocupado não sai da grade nem é bloqueado; o lugar marcado não pode ser desligado", async () => {
     const { owner, event, plateia, seat } = await seatedEvent();
     await order(await makeUser(), event.id, [{ ticketTypeId: plateia.id, quantity: 1, seatIds: [seat("B4")] }]);
-    await expect(setSeatGrid(db, owner, plateia.id, { rows: [{ row: "A", seats: 5 }] })).rejects.toThrow(/B4 já foi reservado/);
-    await expect(setSeatGrid(db, owner, plateia.id, { rows: [{ row: "A", seats: 5 }, { row: "B", seats: 5 }], blocked: ["B4"] })).rejects.toThrow(/não pode ser bloqueado/);
+    await expect(setSeatGrid(db, owner, plateia.id, { rows: [{ row: "A", ranges: [{ from: 1, to: 5 }] }] })).rejects.toThrow(/B4 já foi reservado/);
+    await expect(setSeatGrid(db, owner, plateia.id, { rows: [{ row: "A", ranges: [{ from: 1, to: 5 }] }, { row: "B", ranges: [{ from: 1, to: 5 }] }], blocked: ["B4"] })).rejects.toThrow(/não pode ser bloqueado/);
     await expect(disableSeating(db, owner, plateia.id)).rejects.toThrow(/não pode ser desligado/);
     // Acrescentar fileira e desbloquear assento livre continuam possíveis.
-    await setSeatGrid(db, owner, plateia.id, { rows: [{ row: "A", seats: 5 }, { row: "B", seats: 5 }, { row: "C", seats: 2 }] });
+    await setSeatGrid(db, owner, plateia.id, { rows: [{ row: "A", ranges: [{ from: 1, to: 5 }] }, { row: "B", ranges: [{ from: 1, to: 5 }] }, { row: "C", ranges: [{ from: 1, to: 2 }] }], confirmQuantityTotal: 12 });
     expect((await db.ticketType.findUniqueOrThrow({ where: { id: plateia.id } })).quantityTotal).toBe(12);
   });
 
   it("tipo com pedidos sem lugar marcado não vira lugar marcado; só quem edita o evento mexe na grade", async () => {
     const { owner, event, pista } = await seatedEvent();
     await order(await makeUser(), event.id, [{ ticketTypeId: pista.id, quantity: 1 }]);
-    await expect(setSeatGrid(db, owner, pista.id, { rows: [{ row: "A", seats: 5 }] })).rejects.toThrow(/sem lugar marcado/);
+    await expect(setSeatGrid(db, owner, pista.id, { rows: [{ row: "A", ranges: [{ from: 1, to: 5 }] }] })).rejects.toThrow(/sem lugar marcado/);
     const stranger = await makeUser();
-    await expect(setSeatGrid(db, stranger, pista.id, { rows: [{ row: "A", seats: 5 }] })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(setSeatGrid(db, stranger, pista.id, { rows: [{ row: "A", ranges: [{ from: 1, to: 5 }] }] })).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 
   it("o banco recusa assento bloqueado ocupado e ocupação incompleta", async () => {
