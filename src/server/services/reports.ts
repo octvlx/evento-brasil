@@ -4,6 +4,7 @@ import { Prisma, type LedgerAccount } from "@/generated/prisma/client";
 import type { Db } from "../db";
 import { formatDateTimeShort } from "@/lib/datetime";
 import type { SalesPeriod } from "@/features/reports/period";
+import { DEFAULT_ORDER_STATUSES, ORDER_LIST_METHODS, ORDER_LIST_STATUSES, type OrderListMethod, type OrderListStatus } from "@/features/reports/order-filters";
 import { notFound } from "../errors";
 import { effectiveEventStatus } from "@/lib/event-lifecycle";
 import { assertEventPermission, assertOrgPermission, assertPlatformAdmin, roleHas, type Actor } from "../auth/permissions";
@@ -33,14 +34,13 @@ export interface DashboardAlert {
   href?: string;
 }
 
-const PAID_LIKE = ["PAID", "REFUND_PENDING", "REFUNDED", "DISPUTED"] as const;
-
 /** Transferência ainda pendente a menos disso do início do evento vira alerta no painel. */
 export const PENDING_TRANSFER_ALERT_HOURS = 72;
 
 /**
  * Dados do painel do organizador. Cada bloco respeita a permissão do papel:
- * financeiro (pedidos recentes, receita por evento) só com `finance:read`;
+ * financeiro (receita por evento) só com `finance:read` — os pedidos recentes vêm de
+ * `listOrganizerOrders`, com filtros;
  * convites pendentes só com `members:manage`.
  */
 export async function organizerDashboard(db: Db, actor: Actor, organizationId: string, now = new Date()) {
@@ -139,22 +139,14 @@ export async function organizerDashboard(db: Db, actor: Actor, organizationId: s
   if (pendingReviewCount > 0) alerts.push({ tone: "info", text: `${pendingReviewCount} evento(s) aguardando moderação da plataforma.` });
   if (invitesPending) alerts.push({ tone: "info", text: `${invitesPending} convite(s) de equipe aguardando aceite.`, href: "/organizador/configuracoes" });
 
-  if (!canFinance) return { role: membership.role, upcomingEvents, pastCount, alerts, recentOrders: null, eventPerformance: null };
+  if (!canFinance) return { role: membership.role, upcomingEvents, pastCount, alerts, eventPerformance: null };
 
-  const [recentOrders, recentEvents] = await Promise.all([
-    db.order.findMany({
-      where: { organizationId, status: { in: [...PAID_LIKE] } },
-      orderBy: { paidAt: "desc" },
-      take: 8,
-      select: { id: true, publicCode: true, buyerName: true, totalCents: true, status: true, paidAt: true, isSimulated: true, event: { select: { title: true } } },
-    }),
-    db.event.findMany({
-      where: { organizationId, status: { in: ["PUBLISHED", "COMPLETED", "CANCELLED"] } },
-      orderBy: { startsAt: "desc" },
-      take: 8,
-      select: { id: true, title: true, status: true, endsAt: true, capacity: true },
-    }),
-  ]);
+  const recentEvents = await db.event.findMany({
+    where: { organizationId, status: { in: ["PUBLISHED", "COMPLETED", "CANCELLED"] } },
+    orderBy: { startsAt: "desc" },
+    take: 8,
+    select: { id: true, title: true, status: true, endsAt: true, capacity: true },
+  });
   const recentIds = recentEvents.map((e) => e.id);
   const [soldRows, revenueRows] = await Promise.all([
     recentIds.length ? db.issuedTicket.groupBy({ by: ["eventId"], where: { eventId: { in: recentIds }, status: { in: ["VALID", "CHECKED_IN"] } }, _count: true }) : [],
@@ -180,7 +172,7 @@ export async function organizerDashboard(db: Db, actor: Actor, organizationId: s
     grossCents: revenue.get(e.id)?.gross ?? 0,
     refundCents: revenue.get(e.id)?.refunds ?? 0,
   }));
-  return { role: membership.role, upcomingEvents, pastCount, alerts, recentOrders, eventPerformance };
+  return { role: membership.role, upcomingEvents, pastCount, alerts, eventPerformance };
 }
 
 /** Saldo por conta do razão (créditos − débitos), opcionalmente por evento. */
@@ -973,6 +965,72 @@ export async function listSalesOrders(db: Db, actor: Actor, organizationId: stri
     orderBy: { paidAt: "asc" },
     take: SALES_CSV_LIMIT,
   });
+}
+
+export const ORDER_LIST_PAGE_SIZE = 25;
+
+export interface OrderListFilters extends SalesFilters {
+  status?: OrderListStatus | null;
+  method?: OrderListMethod | null;
+  /** Código do pedido ou nome do comprador (parte, sem diferenciar maiúsculas). */
+  q?: string | null;
+  page?: number;
+  pageSize?: number;
+}
+
+/**
+ * Pedidos da organização, uma página por vez, para as listas do painel e de "Vendas e
+ * repasses". Sempre restrito à organização (e o evento filtrado tem de ser dela); exige
+ * `finance:read`, que todos os papéis com acesso a vendas têm junto de `attendees:read`
+ * (o nome do comprador aparece na lista). O período vale pela data do pagamento e, sem
+ * pagamento, pela data do pedido — a mesma data que a lista mostra.
+ */
+export async function listOrganizerOrders(db: Db, actor: Actor, organizationId: string, f: OrderListFilters) {
+  await assertOrgPermission(db, actor, organizationId, "finance:read");
+  await assertEventInOrg(db, organizationId, f.eventId);
+  const pageSize = f.pageSize ?? ORDER_LIST_PAGE_SIZE;
+  const q = f.q?.trim().slice(0, 100) ?? "";
+  const text = { contains: q, mode: "insensitive" as const };
+  const range = { ...(f.period.from ? { gte: f.period.from } : {}), ...(f.period.to ? { lt: f.period.to } : {}) };
+  const statuses = f.status ? ORDER_LIST_STATUSES[f.status].statuses : DEFAULT_ORDER_STATUSES;
+  const where: Prisma.OrderWhereInput = {
+    organizationId,
+    status: { in: [...statuses] },
+    ...(f.eventId ? { eventId: f.eventId } : {}),
+    ...(f.method ? { payments: { some: { method: ORDER_LIST_METHODS[f.method].method } } } : {}),
+    AND: [
+      f.period.from || f.period.to ? { OR: [{ paidAt: range }, { paidAt: null, createdAt: range }] } : {},
+      q ? { OR: [{ publicCode: text }, { buyerName: text }] } : {},
+    ],
+  };
+  const total = await db.order.count({ where });
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(Math.max(1, Math.trunc(f.page ?? 1) || 1), pageCount);
+  const rows = await db.order.findMany({
+    where,
+    select: {
+      id: true,
+      publicCode: true,
+      buyerName: true,
+      status: true,
+      totalCents: true,
+      commissionCents: true,
+      paidAt: true,
+      createdAt: true,
+      isSimulated: true,
+      event: { select: { title: true } },
+      payments: { select: { method: true }, orderBy: { createdAt: "asc" } },
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    skip: (page - 1) * pageSize,
+    take: pageSize,
+  });
+  return {
+    total,
+    page,
+    pageCount,
+    rows: rows.map(({ payments, ...o }) => ({ ...o, methods: [...new Set(payments.map((p) => p.method))] })),
+  };
 }
 
 export function salesOrdersToCsv(
