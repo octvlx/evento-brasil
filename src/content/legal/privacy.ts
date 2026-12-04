@@ -9,7 +9,7 @@ export const PRIVACY_POLICY: LegalDocument = {
   title: "Política de privacidade",
   version: "1.1",
   path: "/privacidade",
-  updatedAt: "2026-12-02",
+  updatedAt: "2026-12-04",
   sections: [
     {
       title: "1. Quem trata seus dados",
@@ -29,7 +29,7 @@ export const PRIVACY_POLICY: LegalDocument = {
             "Pedidos e ingressos: eventos, ingressos, valores, datas, status de pagamento e reembolso, nome e e-mail do titular e dos participantes nominados, transferências e registros de entrada (check-in).",
             "Pagamento: o identificador do pagamento no Mercado Pago e os dados da cobrança PIX enquanto ela está em aberto. Não recebemos nem guardamos dados de cartão.",
             "Aceite de termos: versão aceita, data, endereço IP e navegador, como prova do aceite.",
-            "Organizadores: dados da organização, nome civil ou razão social, CPF ou CNPJ (guardado cifrado), contatos, membros da equipe e a conexão com a conta do Mercado Pago.",
+            "Organizadores: dados da organização, nome civil ou razão social, CPF ou CNPJ (guardado cifrado), contatos, membros da equipe, a conexão com a conta do Mercado Pago e, se você chegou à página Publique seu evento por um anúncio nosso, a campanha de origem (códigos utm_*).",
             "Localização aproximada, só se você tocar em \"Usar minha localização\" na página inicial e permitir no navegador: as coordenadas são arredondadas (precisão de cerca de 1 km) e usadas uma única vez para encontrar a cidade com eventos mais próxima. Elas não são guardadas, não aparecem nos registros do sistema e não são enviadas a terceiros; fica salva apenas a cidade encontrada, num cookie de preferência.",
             "Dados técnicos: cookies essenciais e controles contra abuso (como limite de tentativas de login), que guardam apenas um código derivado do IP, apagado em poucas horas.",
           ],
@@ -47,6 +47,7 @@ export const PRIVACY_POLICY: LegalDocument = {
             "Guardar registros para nos defender ou exercer direitos em processos: exercício regular de direitos (art. 7º, VI).",
             "Enviar mensagens sobre seus pedidos e ingressos: execução do contrato.",
             "Medir audiência e desempenho do site (páginas mais vistas, origem das visitas, velocidade de carregamento), de forma agregada e sem cookies: legítimo interesse (art. 7º, IX).",
+            "Saber qual divulgação trouxe cada venda e cada cadastro de organizador, pelos códigos de campanha (utm_*) e links de divulgação guardados no pedido ou no cadastro: legítimo interesse (art. 7º, IX).",
             "Mostrar eventos perto de você a partir da localização aproximada: consentimento (art. 7º, I), dado pela permissão do navegador. Você pode negar ou retirar a permissão a qualquer momento nas configurações do navegador e escolher a cidade na busca.",
             "Permitir que o organizador meça os anúncios do evento dele (Meta e Google), nas páginas do evento, do pagamento e do pedido: consentimento (art. 7º, I), pedido no aviso de cookies. Você pode recusar ou mudar a escolha em \"Preferências de cookies\", no rodapé do site.",
           ],
@@ -106,7 +107,8 @@ export const PRIVACY_POLICY: LegalDocument = {
     {
       title: "8. Cookies",
       blocks: [
-        "Usamos apenas cookies essenciais: o de sessão, que mantém você conectado, e os de preferência, como a cidade escolhida na busca ou encontrada pela sua localização (guardados por até 1 ano). Sem eles o site não funciona corretamente, por isso não pedimos consentimento para eles.",
+        "Usamos cookies essenciais: o de sessão, que mantém você conectado, e os de preferência, como a cidade escolhida na busca ou encontrada pela sua localização (guardados por até 1 ano). Sem eles o site não funciona corretamente, por isso não pedimos consentimento para eles.",
+        "Cookies de origem de campanha: quando você chega por um link de divulgação ou com códigos de campanha (utm_*), guardamos esses códigos num cookie nosso, sem nome, e-mail ou outro dado pessoal. Nas páginas de evento ele vale por 7 dias, e o pedido feito nesse prazo registra a divulgação que levou à compra, que o organizador vê no relatório de vendas. Na página Publique seu evento ele vale por 30 dias, e o contato ou o cadastro de organização feito nesse prazo registra o anúncio de origem, visto só pela equipe da TICKET24. Esses cookies não servem para anúncios, não vão para terceiros e podem ser apagados nas configurações do navegador.",
         "Cookies de medição de anúncios: quando o organizador de um evento configura o Meta Pixel, o Google Analytics ou o Google Ads, as páginas desse evento mostram um aviso. Esses cookies só são gravados se você clicar em \"Aceitar\"; se recusar, nada é carregado. A escolha é feita para cada organizador (aceitar num evento não libera a medição dos eventos de outro organizador), vale por 6 meses e pode ser mudada a qualquer momento em \"Preferências de cookies\", no rodapé, que apaga as escolhas de todos. Os cookies já gravados podem ser apagados nas configurações do navegador.",
         "Para medir audiência e desempenho usamos o Vercel Web Analytics e o Speed Insights, que não usam cookies nem identificam você. Antes de sair do seu navegador, o endereço da página é limpo: códigos de pedido, ingresso, convite e transferência, tokens e outros parâmetros são removidos, e só ficam os de campanha (utm_*). Os números são vistos apenas de forma agregada.",
       ],
