@@ -34,9 +34,14 @@ const INDICATOR_X = ["translate-x-0", "translate-x-full", "translate-x-[200%]", 
  * limão que desliza até o item ativo. "Buscar" abre a busca em tela cheia do header
  * (ou leva a /eventos nas áreas sem a busca pública).
  */
+/** Áreas de trabalho (portaria, organizador, admin) têm menu próprio: sem a barra do comprador. */
+export function mobileNavHidden(pathname: string) {
+  return ["/check-in", "/organizador", "/admin"].some((r) => pathname === r || pathname.startsWith(`${r}/`));
+}
+
 export function MobileNav() {
   const pathname = usePathname();
-  if (pathname.startsWith("/check-in")) return null;
+  if (mobileNavHidden(pathname)) return null;
   const active = activeNavIndex(pathname);
   const searchHere = !headerSearchHidden(pathname);
   return (

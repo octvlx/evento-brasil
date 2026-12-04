@@ -42,16 +42,19 @@ export const metadata: Metadata = {
 // produto: as etapas seguem os serviços (organizers.ts, events.ts) e os valores de
 // comissão vêm da regra de plataforma vigente no banco (o admin pode alterá-la).
 
+/** Prazo de análise prometido ao organizador (cadastro e cada evento enviado). */
+const REVIEW_SLA = "24 horas";
+
 const STEPS = [
   {
     icon: UserPlus,
     title: "Cadastre sua organização",
-    text: "Entre com sua conta e informe os dados da organização e do responsável: pessoa física (CPF) ou empresa (CNPJ).",
+    text: "Crie sua conta grátis (ou entre) e informe os dados da organização e do responsável: pessoa física (CPF) ou empresa (CNPJ).",
   },
   {
     icon: BadgeCheck,
     title: "Aguarde a aprovação",
-    text: `A equipe da ${BRAND.name} analisa o cadastro antes da primeira publicação. Você acompanha a situação no painel do organizador.`,
+    text: `A equipe da ${BRAND.name} analisa o cadastro em até ${REVIEW_SLA} antes da primeira publicação. Você acompanha a situação no painel do organizador.`,
   },
   {
     icon: CalendarPlus,
@@ -61,7 +64,7 @@ const STEPS = [
   {
     icon: Send,
     title: "Envie para publicação",
-    text: "O evento passa por moderação antes de aparecer no site. Organizações liberadas pela plataforma para publicação automática vão direto ao ar.",
+    text: `O evento passa por moderação, em até ${REVIEW_SLA}, antes de aparecer no site. Organizações liberadas pela plataforma para publicação automática vão direto ao ar.`,
   },
   {
     icon: BarChart3,
@@ -72,7 +75,11 @@ const STEPS = [
 
 const FEATURES = [
   { icon: Users, title: "Equipe com papéis", text: "Convide pessoas para administrar, gerenciar eventos, cuidar do financeiro ou fazer a portaria." },
-  { icon: QrCode, title: "Check-in pelo celular", text: "Leitura do QR code na entrada, com aviso de ingresso já usado ou cancelado." },
+  {
+    icon: QrCode,
+    title: "Check-in pelo celular, até sem internet",
+    text: "Leitura do QR code na entrada, com aviso de ingresso já usado ou cancelado. Baixe a lista antes e a portaria continua funcionando se a internet cair. Instale o atalho “Portaria” na tela inicial do celular, sem loja de aplicativos.",
+  },
   { icon: Ticket, title: "Cupons e links rastreados", text: "Crie cupons de desconto e links para saber de onde vêm as vendas." },
   { icon: ShieldCheck, title: "Regras claras para o público", text: "Política de reembolso e de transferência mostradas na página do evento, antes da compra." },
 ] as const;
@@ -153,6 +160,16 @@ export default function PublishEventPage() {
               <li className="flex gap-2"><Check />O público paga com PIX ou cartão de crédito ou débito, pelo Mercado Pago.</li>
               <li className="flex gap-2"><Check />O ingresso só é emitido depois que o pagamento é confirmado.</li>
               <li className="flex gap-2"><Check />Há comissão da plataforma por ingresso vendido — veja os valores abaixo.</li>
+              <li className="flex gap-2">
+                <Check />
+                <span>
+                  O Mercado Pago cobra a própria tarifa e define quando o dinheiro fica disponível (PIX e cartão têm prazos diferentes):{" "}
+                  <a href={MP_COSTS_URL} target="_blank" rel="noopener noreferrer" className="font-semibold text-secondary underline-offset-2 hover:underline">
+                    veja a tabela do Mercado Pago
+                  </a>
+                  .
+                </span>
+              </li>
             </ul>
           </div>
           <div className="rounded-2xl border border-border bg-card p-6 shadow-card">
@@ -248,6 +265,9 @@ export default function PublishEventPage() {
   );
 }
 
+/** Tabela pública de tarifas e prazos de liberação do Mercado Pago. */
+const MP_COSTS_URL = "https://www.mercadopago.com.br/custos-receber-pagamentos";
+
 function Check() {
   return <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-secondary" aria-hidden />;
 }
@@ -256,22 +276,25 @@ const FAQ: [string, string][] = [
   ["Preciso ter CNPJ?", "Não. Dá para se cadastrar como pessoa física (CPF) — artistas, coletivos e produtores independentes — ou como empresa (CNPJ)."],
   [
     "Quanto tempo leva a aprovação?",
-    "Depende da análise da equipe. Enquanto isso, o cadastro aparece como “em análise” no painel do organizador; se for recusado, o motivo é informado e você pode corrigir e enviar de novo.",
+    `Até ${REVIEW_SLA}, tanto para o cadastro da organização quanto para cada evento enviado. Enquanto isso, a situação aparece como “em análise” no painel do organizador; se algo for recusado, o motivo é informado e você pode corrigir e enviar de novo.`,
   ],
   ["Posso criar mais de um tipo de ingresso?", "Sim: inteira, meia-entrada, setores e lotes, cada um com preço, quantidade e período de venda. A meia-entrada segue a cota legal, controlada automaticamente."],
   [
     "Como recebo o dinheiro das vendas?",
-    "Os pagamentos vão para a conta do Mercado Pago conectada pela organização, já com a comissão da plataforma descontada. A liberação do saldo segue as regras e prazos do Mercado Pago.",
+    "Os pagamentos vão direto para a conta do Mercado Pago conectada pela organização; a taxa de serviço paga pelo comprador fica com a plataforma. O Mercado Pago desconta a tarifa dele e libera o saldo nos prazos da tabela dele, que variam entre PIX e cartão. No painel, em Vendas e repasses, você vê quando cada venda fica disponível.",
   ],
   [
     "E se eu precisar cancelar o evento?",
-    "O cancelamento é feito pelo painel. Quem comprou recebe o reembolso integral automaticamente, incluindo a taxa de serviço, quando houver.",
+    "O cancelamento é feito pelo painel. Quem comprou recebe o reembolso integral automaticamente, incluindo a taxa de serviço, quando houver. Como o dinheiro das vendas está na sua conta do Mercado Pago, os estornos saem do saldo dela (a parte da taxa de serviço é devolvida pela plataforma). Mantenha saldo suficiente: sem saldo, o Mercado Pago recusa o estorno até a conta ter dinheiro de novo.",
   ],
   [
     "Posso alterar o evento depois de publicado?",
     "Sim. Mudanças importantes, como data, horário ou local, são avisadas a quem comprou, que passa a ter um prazo para pedir reembolso integral.",
   ],
-  ["Como funciona a entrada no dia?", "A equipe de portaria usa o check-in pelo celular: lê o QR code de cada ingresso e o sistema avisa se ele já foi usado, transferido ou cancelado."],
+  [
+    "Como funciona a entrada no dia?",
+    "A equipe de portaria usa o check-in pelo celular: lê o QR code de cada ingresso e o sistema avisa se ele já foi usado, transferido ou cancelado. Se a internet do local for ruim, baixe a lista de ingressos antes: a leitura continua sem conexão e sincroniza quando a internet volta. Para abrir mais rápido, adicione o atalho “Portaria” à tela inicial do celular a partir da página de check-in.",
+  ],
 ];
 
 /** Valores da regra de comissão de plataforma vigente; exemplos calculados com a mesma função do checkout. */

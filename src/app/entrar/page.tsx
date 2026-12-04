@@ -13,7 +13,7 @@ export default function LoginPage({ searchParams }: PageProps<"/entrar">) {
   return (
     <AuthShell
       title="Entrar"
-      subtitle="Acesse seus ingressos e pedidos."
+      subtitle="Acesse seus ingressos, pedidos e o painel do organizador."
       footer={
         <>
           Não tem conta?{" "}
