@@ -5,12 +5,14 @@ import { Download } from "lucide-react";
 import { Alert, Card, Skeleton } from "@/components/ui/primitives";
 import { buttonVariants } from "@/components/ui/button";
 import { ProfileForm } from "@/features/auth/profile-form";
+import { AccountAddress } from "@/features/buyer/account-address";
 import { DeleteAccountForm } from "@/features/auth/delete-account-form";
 import { ChangePasswordForm } from "@/features/auth/change-password-form";
 import { LogoutButton } from "@/features/auth/logout-button";
 import { requireUser } from "@/server/auth/current";
 import { db } from "@/server/db";
 import { accountDeletionBlockers, DELETION_BLOCKER_TEXT } from "@/server/services/account-deletion";
+import { getBuyerAddress } from "@/server/services/buyer-profile";
 import { formatPhoneBR } from "@/lib/br";
 
 export const metadata: Metadata = { title: "Minha conta", robots: { index: false } };
@@ -28,15 +30,17 @@ export default function AccountPage() {
 
 async function Content() {
   const user = await requireUser("/minha-conta");
-  const [blockers, account] = await Promise.all([
+  const [blockers, account, address] = await Promise.all([
     accountDeletionBlockers(db, user.id),
     db.user.findUniqueOrThrow({ where: { id: user.id }, select: { googleSubject: true, totpEnabledAt: true } }),
+    getBuyerAddress(db, user),
   ]);
   return (
     <div className="mt-6 space-y-6">
       <Card className="p-6">
         <h2 className="mb-4 font-display text-lg font-bold">Dados pessoais</h2>
         <ProfileForm name={user.name} email={user.email} phone={user.phone ? formatPhoneBR(user.phone) : ""} />
+        <AccountAddress address={address} />
       </Card>
       <Card className="space-y-3 p-6" data-testid="account-security">
         <h2 className="font-display text-lg font-bold">Segurança da conta</h2>
