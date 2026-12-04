@@ -8,14 +8,16 @@ import { AppError } from "../errors";
  * Prende os assentos escolhidos ao item do pedido, na ordem dos ingressos (sequence 1, 2…).
  * Pré-condição: trava do evento (createOrder / pagamento tardio). Cada assento precisa ser
  * do tipo, estar livre e não bloqueado; senão SOLD_OUT com o rótulo, e a transação desfaz tudo.
+ * Mapas gravados antes da regra "um assento, um tipo" podem repetir a mesma fileira + número
+ * em dois tipos do evento: se o gêmeo já está preso a um pedido, o assento também não vende.
  */
 export async function claimSeatsTx(tx: Tx, orderItemId: string, ticketTypeId: string, seatIds: readonly string[]) {
   for (const [i, id] of seatIds.entries()) {
-    const { count } = await tx.seat.updateMany({ where: { id, ticketTypeId, orderItemId: null, blocked: false }, data: { orderItemId, sequence: i + 1 } });
-    if (count !== 1) {
-      const seat = await tx.seat.findFirst({ where: { id, ticketTypeId }, select: { label: true } });
-      throw new AppError("SOLD_OUT", seat ? `O assento ${seat.label} não está mais disponível. Escolha outro.` : "Assento inválido para este ingresso.");
-    }
+    const seat = await tx.seat.findFirst({ where: { id, ticketTypeId }, select: { label: true, eventId: true, row: true, number: true } });
+    if (!seat) throw new AppError("SOLD_OUT", "Assento inválido para este ingresso.");
+    const twin = await tx.seat.count({ where: { eventId: seat.eventId, row: seat.row, number: seat.number, id: { not: id }, orderItemId: { not: null } } });
+    const { count } = twin ? { count: 0 } : await tx.seat.updateMany({ where: { id, ticketTypeId, orderItemId: null, blocked: false }, data: { orderItemId, sequence: i + 1 } });
+    if (count !== 1) throw new AppError("SOLD_OUT", `O assento ${seat.label} não está mais disponível. Escolha outro.`);
   }
 }
 

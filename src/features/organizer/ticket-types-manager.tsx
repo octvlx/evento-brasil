@@ -192,7 +192,7 @@ export function TicketTypesManager({
             <div>
               <Label htmlFor="tt-qty">Quantidade</Label>
               <Input id="tt-qty" type="number" min={1} className="mt-1.5" value={f.quantityTotal} disabled={!!items.find((t) => t.id === editing)?.seated} onChange={(e) => setF({ ...f, quantityTotal: e.target.value })} />
-              {items.find((t) => t.id === editing)?.seated && <p className="mt-1 text-xs text-muted-foreground">Lugar marcado: a quantidade vem dos assentos à venda.</p>}
+              {items.find((t) => t.id === editing)?.seated && <p className="mt-1 text-xs text-muted-foreground">Lugar marcado: a quantidade vem dos assentos à venda. Para mudá-la, use Assentos.</p>}
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
