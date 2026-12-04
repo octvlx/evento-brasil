@@ -25,8 +25,15 @@ export function BuyerPersonalForm({ profile, onSaved, onCancel }: { profile: Buy
   </form>;
 }
 
-export function BuyerAddressForm({ profile, onSaved, onCancel }: { profile: BuyerCheckoutProfile; onSaved: () => void; onCancel?: () => void }) {
-  const [value, setValue] = useState({ postalCode: profile.address?.postalCode ?? "", street: profile.address?.street ?? "", number: profile.address?.number ?? "", complement: profile.address?.complement ?? "", district: profile.address?.district ?? "", city: profile.address?.city ?? "", state: profile.address?.state ?? "" });
+type SavedAddress = BuyerCheckoutProfile["address"];
+
+/** Resumo do endereço salvo; o mesmo no checkout e em Minha conta. */
+export function BuyerAddressSummary({ address, note }: { address: NonNullable<SavedAddress>; note?: string }) {
+  return <address className="space-y-1 text-sm not-italic" data-testid="buyer-address"><p className="font-medium">{address.street}, {address.number}</p>{address.complement && <p>{address.complement}</p>}<p>{address.district} — {address.city}/{address.state}</p><p>CEP: {address.postalCode.replace(/^(\d{5})(\d{3})$/, "$1-$2")}</p>{note && <p className="pt-2 text-xs text-muted-foreground">{note}</p>}</address>;
+}
+
+export function BuyerAddressForm({ address, onSaved, onCancel, submitLabel = "Salvar endereço e voltar à revisão", note = "O endereço ficará salvo na sua conta para as próximas compras. Você pode revisá-lo e editá-lo antes de pagar." }: { address: SavedAddress; onSaved: () => void; onCancel?: () => void; submitLabel?: string; note?: string }) {
+  const [value, setValue] = useState({ postalCode: address?.postalCode ?? "", street: address?.street ?? "", number: address?.number ?? "", complement: address?.complement ?? "", district: address?.district ?? "", city: address?.city ?? "", state: address?.state ?? "" });
   const [error, setError] = useState<string | null>(null);
   const [lookupMessage, setLookupMessage] = useState<string | null>(null);
   const [lookingUp, setLookingUp] = useState(false);
@@ -54,8 +61,8 @@ export function BuyerAddressForm({ profile, onSaved, onCancel }: { profile: Buye
     {lookupMessage && <p role="status" className="text-sm text-muted-foreground sm:col-span-2">{lookupMessage}</p>}
     {([ ["street", "Rua", "address-line1"], ["number", "Número", "off"], ["complement", "Complemento (opcional)", "address-line2"], ["district", "Bairro", "address-level3"], ["city", "Cidade", "address-level2"] ] as const).map(([key, label, autoComplete]) => <div key={key} className={key === "street" ? "sm:col-span-2" : ""}><Label htmlFor={`review-${key}`}>{label}</Label><Input id={`review-${key}`} value={value[key]} onChange={(event) => change(key, event.target.value)} autoComplete={autoComplete} className="mt-1.5" disabled={pending} /></div>)}
     <div><Label htmlFor="review-state">Estado</Label><Select id="review-state" value={value.state} onChange={(event) => change("state", event.target.value)} autoComplete="address-level1" className="mt-1.5" disabled={pending}><option value="">Selecione o estado</option>{UF_CODES.map((state) => <option key={state} value={state}>{state}</option>)}</Select></div>
-    <p className="text-xs text-muted-foreground sm:col-span-2">O endereço ficará salvo na sua conta para as próximas compras. Você pode revisá-lo e editá-lo antes de pagar.</p>
+    <p className="text-xs text-muted-foreground sm:col-span-2">{note}</p>
     {error && <Alert variant="danger" className="sm:col-span-2">{error}</Alert>}
-    <div className="flex flex-wrap gap-3 sm:col-span-2"><Button disabled={pending || lookingUp}>{pending ? "Salvando…" : "Salvar endereço e voltar à revisão"}</Button>{onCancel && <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>Cancelar edição</Button>}</div>
+    <div className="flex flex-wrap gap-3 sm:col-span-2"><Button disabled={pending || lookingUp}>{pending ? "Salvando…" : submitLabel}</Button>{onCancel && <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>Cancelar edição</Button>}</div>
   </form>;
 }
