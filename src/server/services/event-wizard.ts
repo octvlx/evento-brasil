@@ -219,6 +219,11 @@ export async function saveEventWizardStep(db: Db, actor: Actor, eventId: string,
         const endsAt = zonedLocalToUtc(input.endsAtLocal, input.timezone);
         const loc = await wizardLocation(tx, organizationId, eventId, current.venueId, input);
         const city = loc.cityId ? await tx.city.findUnique({ where: { id: loc.cityId } }) : null;
+        // Rascunho com início no passado deixaria o período de vendas provisório vazio
+        // (início = fim), que o banco recusa (Event_time_order): avisa antes, com mensagem clara.
+        if (!current.publishedAt && startsAt.getTime() <= Date.now()) {
+          throw new AppError("VALIDATION", "A data de início já passou. Informe uma data e um horário no futuro.");
+        }
         data = { timezone: input.timezone, startsAt, endsAt, ...loc };
         if (!progress.completed.includes(3)) {
           // Período de vendas ainda provisório: acompanha a data do evento.
