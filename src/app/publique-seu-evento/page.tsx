@@ -266,7 +266,7 @@ export default function PublishEventPage() {
 }
 
 /** Tabela pública de tarifas e prazos de liberação do Mercado Pago. */
-const MP_COSTS_URL = "https://www.mercadopago.com.br/custos-receber-pagamentos";
+const MP_COSTS_URL = "https://www.mercadopago.com.br/ajuda/33399";
 
 function Check() {
   return <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-secondary" aria-hidden />;

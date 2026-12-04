@@ -6,7 +6,7 @@ import { login, USERS } from "./helpers";
 test("página Publique seu evento responde prazo, repasse, estorno e portaria offline", async ({ page }) => {
   await page.goto("/publique-seu-evento");
   await expect(page.getByText(/analisa o cadastro em até 24 horas/)).toBeVisible();
-  await expect(page.getByRole("link", { name: "veja a tabela do Mercado Pago" })).toHaveAttribute("href", "https://www.mercadopago.com.br/custos-receber-pagamentos");
+  await expect(page.getByRole("link", { name: "veja a tabela do Mercado Pago" })).toHaveAttribute("href", "https://www.mercadopago.com.br/ajuda/33399");
   await expect(page.getByRole("heading", { name: "Check-in pelo celular, até sem internet" })).toBeVisible();
 
   const faq = (q: string) => page.locator("details").filter({ hasText: q });
