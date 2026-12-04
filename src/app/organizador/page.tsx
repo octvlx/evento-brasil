@@ -8,29 +8,55 @@ import { PageTitle, StatCard } from "@/components/site/panel-shell";
 import { SalesChart } from "@/components/site/sales-chart";
 import { db } from "@/server/db";
 import { requireOrganizer } from "@/server/auth/organizer-context";
-import { dailySales, organizerDashboard, organizerFinancials, organizerOverview } from "@/server/services/reports";
+import { dailySales, listOrganizerOrders, organizerDashboard, organizerFinancials, organizerOverview } from "@/server/services/reports";
+import { hrefWith, orderFilterNames, orderFilterQuery, parseOrderListParams, PAYMENT_METHOD_LABEL, type RawSearchParams } from "@/features/reports/order-filters";
+import { OrderListFilters, Pager } from "@/features/reports/report-filters";
 import { formatDateTimeShort, formatEventDateTime } from "@/lib/datetime";
 import { formatBRL } from "@/lib/money";
 import { EVENT_STATUS, ORDER_STATUS, ORG_STATUS, PAYMENT_ACCOUNT_STATUS, toneToBadge } from "@/lib/labels";
 
 export const metadata: Metadata = { title: "Painel do organizador", robots: { index: false } };
 
-export default function OrganizerDashboard() {
+export default function OrganizerDashboard({ searchParams }: PageProps<"/organizador">) {
   return (
     <Suspense fallback={<Skeleton className="h-[520px]" />}>
-      <Content />
+      <Content searchParams={searchParams} />
     </Suspense>
   );
 }
 
+const PATH = "/organizador";
+/** Filtros de "Pedidos recentes" na URL (de, ate, evento, status, pagamento, busca, pagina). */
+const ORDERS = orderFilterNames();
+const ORDERS_PAGE_SIZE = 10;
+
 const pct = (part: number, total: number) => (total > 0 ? Math.min(100, Math.round((part / total) * 100)) : 0);
 
-async function Content() {
+async function Content({ searchParams }: { searchParams: Promise<RawSearchParams> }) {
+  const sp = await searchParams;
   const { user, org, can } = await requireOrganizer();
   // Cada serviço verifica a permissão do papel no servidor; a tela só decide o que mostrar.
   const [overview, dash] = await Promise.all([organizerOverview(db, user, org.id), organizerDashboard(db, user, org.id)]);
   const fin = can("finance:read") ? await organizerFinancials(db, user, org.id) : null;
   const daily = can("finance:read") ? await dailySales(db, user, org.id, 30) : null;
+  const filters = parseOrderListParams(sp, ORDERS);
+  const events = can("finance:read")
+    ? await db.event.findMany({ where: { organizationId: org.id }, select: { id: true, title: true }, orderBy: { startsAt: "desc" } })
+    : [];
+  const eventId = events.some((e) => e.id === filters.evento) ? filters.evento : "";
+  const orders = can("finance:read")
+    ? await listOrganizerOrders(db, user, org.id, {
+        period: filters.period,
+        eventId: eventId || null,
+        status: filters.status,
+        method: filters.method,
+        q: filters.q,
+        page: filters.page,
+        pageSize: ORDERS_PAGE_SIZE,
+      })
+    : null;
+  const query = orderFilterQuery(filters, ORDERS, eventId);
+  const filtered = Object.values(query).some(Boolean);
   const st = ORG_STATUS[org.status];
 
   const quickActions = [
@@ -187,25 +213,31 @@ async function Content() {
         </section>
       )}
 
-      {dash.recentOrders && (
-        <section className="mt-8">
+      {orders && (
+        <section className="mt-8" id="pedidos" aria-labelledby="pedidos-title">
           <div className="mb-3 flex items-end justify-between">
-            <h2 className="font-display text-lg font-bold">Pedidos recentes</h2>
+            <h2 id="pedidos-title" className="font-display text-lg font-bold">
+              Pedidos recentes
+            </h2>
             <Link href="/organizador/vendas" className="text-sm font-semibold text-secondary hover:underline">
               Ver todas as vendas
             </Link>
           </div>
-          {dash.recentOrders.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Nenhum pedido pago ainda.</p>
+          <OrderListFilters path={PATH} hash="#pedidos" idPrefix="pedidos" label="Filtrar pedidos" names={ORDERS} params={filters} eventId={eventId} events={events} />
+          {orders.rows.length === 0 ? (
+            <p className="rounded-2xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+              {filtered ? "Nenhum pedido encontrado com esses filtros." : "Nenhum pedido pago ainda."}
+            </p>
           ) : (
-            <ul className="divide-y divide-border rounded-2xl border border-border bg-card text-sm">
-              {dash.recentOrders.map((o) => (
+            <ul className="divide-y divide-border rounded-2xl border border-border bg-card text-sm" data-testid="recent-orders">
+              {orders.rows.map((o) => (
                 <li key={o.id} className="flex flex-wrap items-center justify-between gap-2 p-3">
                   <span className="min-w-0">
                     <span className="font-mono text-xs text-muted-foreground">{o.publicCode}</span> · {o.buyerName} · <span className="text-muted-foreground">{o.event.title}</span>
                   </span>
                   <span className="flex items-center gap-2">
-                    <span className="text-xs text-muted-foreground">{o.paidAt ? formatDateTimeShort(o.paidAt) : ""}</span>
+                    <span className="text-xs text-muted-foreground">{formatDateTimeShort(o.paidAt ?? o.createdAt)}</span>
+                    {o.methods.length > 0 && <span className="text-xs text-muted-foreground">{o.methods.map((m) => PAYMENT_METHOD_LABEL[m] ?? m).join(", ")}</span>}
                     <span className="tabular-nums font-semibold">{formatBRL(o.totalCents)}</span>
                     <Badge variant={toneToBadge[ORDER_STATUS[o.status].tone]}>{ORDER_STATUS[o.status].label}</Badge>
                     {o.isSimulated && <Badge variant="warning">simulado</Badge>}
@@ -214,6 +246,12 @@ async function Content() {
               ))}
             </ul>
           )}
+          <Pager
+            page={orders.page}
+            pageCount={orders.pageCount}
+            label="Paginação dos pedidos"
+            href={(n) => hrefWith(PATH, { ...query, [ORDERS.pagina]: n > 1 ? String(n) : "" }, "#pedidos")}
+          />
         </section>
       )}
     </>

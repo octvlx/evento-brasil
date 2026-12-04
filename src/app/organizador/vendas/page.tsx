@@ -3,29 +3,29 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import Link from "next/link";
 import { Download } from "lucide-react";
-import { Alert, Badge, Input, Label, Select, Skeleton } from "@/components/ui/primitives";
+import { Alert, Badge, Skeleton } from "@/components/ui/primitives";
 import { buttonVariants } from "@/components/ui/button";
 import { PageTitle, StatCard } from "@/components/site/panel-shell";
 import { db } from "@/server/db";
 import { requireOrganizer } from "@/server/auth/organizer-context";
-import { couponUsage, organizerFinancials, organizerHalfPriceSummary, organizerPayouts, salesBySource, salesReport, type PayoutState } from "@/server/services/reports";
-import { parseSalesPeriod, periodPresets } from "@/features/reports/period";
+import { couponUsage, listOrganizerOrders, organizerFinancials, organizerHalfPriceSummary, organizerPayouts, salesBySource, salesReport, type PayoutState } from "@/server/services/reports";
+import { parseSalesPeriod } from "@/features/reports/period";
+import { hrefWith, orderFilterNames, orderFilterQuery, param, parseOrderListParams, PAYMENT_METHOD_LABEL, type RawSearchParams } from "@/features/reports/order-filters";
+import { OrderListFilters, Pager, ReportFilters } from "@/features/reports/report-filters";
 import { SalesReportView } from "@/features/reports/sales-report-view";
 import { formatDateShort, formatDateTimeShort } from "@/lib/datetime";
 import { formatBRL } from "@/lib/money";
-import { ORDER_STATUS, PAYMENT_ACCOUNT_STATUS } from "@/lib/labels";
+import { ORDER_STATUS, PAYMENT_ACCOUNT_STATUS, toneToBadge } from "@/lib/labels";
 
 export const metadata: Metadata = { title: "Vendas e repasses", robots: { index: false } };
 
 export default function SalesPage({ searchParams }: PageProps<"/organizador/vendas">) {
   return (
     <Suspense fallback={<Skeleton className="h-[600px]" />}>
-      <Content searchParams={searchParams as Promise<Params>} />
+      <Content searchParams={searchParams} />
     </Suspense>
   );
 }
-
-type Params = { de?: string; ate?: string; evento?: string; repasses?: string };
 
 const PAYOUT_STATE: Record<PayoutState, { label: string; tone: "success" | "warning" | "danger" | "default" }> = {
   RELEASED: { label: "Liberado", tone: "success" },
@@ -34,31 +34,37 @@ const PAYOUT_STATE: Record<PayoutState, { label: string; tone: "success" | "warn
   UNKNOWN: { label: "Sem informação", tone: "default" },
 };
 const PATH = "/organizador/vendas";
+/** Filtros das "Transações recentes", separados dos do relatório (prefixo "t"). */
+const TX = orderFilterNames("t");
+const TX_PAGE_SIZE = 25;
 
-/** Link com os filtros (sem parâmetros vazios). */
-function hrefWith(path: string, params: Record<string, string | undefined>) {
-  const q = new URLSearchParams(Object.entries(params).filter((e): e is [string, string] => !!e[1]));
-  return q.size ? `${path}?${q}` : path;
-}
-
-async function Content({ searchParams }: { searchParams: Promise<Params> }) {
+async function Content({ searchParams }: { searchParams: Promise<RawSearchParams> }) {
   const sp = await searchParams;
   const { user, org, can } = await requireOrganizer("/organizador/vendas");
   if (!can("finance:read")) redirect("/organizador");
-  const period = parseSalesPeriod({ de: sp.de, ate: sp.ate });
+  const period = parseSalesPeriod({ de: param(sp, "de"), ate: param(sp, "ate") });
   const events = await db.event.findMany({ where: { organizationId: org.id }, select: { id: true, title: true }, orderBy: { startsAt: "desc" } });
-  const eventId = events.some((e) => e.id === sp.evento) ? sp.evento! : "";
+  const inOrg = (id: string) => (events.some((e) => e.id === id) ? id : "");
+  const eventId = inOrg(param(sp, "evento"));
   const filters = { de: period.de || undefined, ate: period.ate || undefined, evento: eventId || undefined };
+  const tx = parseOrderListParams(sp, TX);
+  const txEventId = inOrg(tx.evento);
+  const txFilters = orderFilterQuery(tx, TX, txEventId);
+  const txKeep = { ...txFilters, [TX.pagina]: tx.page > 1 ? String(tx.page) : "" };
+  const repasses = param(sp, "repasses");
   // Independentes: em paralelo (antes, três idas ao banco em sequência antes das demais).
-  const [report, fin, payouts, orders, halfEvents, sources, coupons] = await Promise.all([
+  const [report, fin, payouts, txList, halfEvents, sources, coupons] = await Promise.all([
     salesReport(db, user, org.id, { period, eventId: eventId || null }),
     organizerFinancials(db, user, org.id),
-    organizerPayouts(db, user, org.id, Number(sp.repasses) || 1),
-    db.order.findMany({
-      where: { organizationId: org.id, status: { notIn: ["PENDING_PAYMENT", "EXPIRED", "CANCELLED"] } },
-      include: { event: { select: { title: true } }, payments: { select: { method: true, status: true, processingFeeCents: true } } },
-      orderBy: { createdAt: "desc" },
-      take: 100,
+    organizerPayouts(db, user, org.id, Number(repasses) || 1),
+    listOrganizerOrders(db, user, org.id, {
+      period: tx.period,
+      eventId: txEventId || null,
+      status: tx.status,
+      method: tx.method,
+      q: tx.q,
+      page: tx.page,
+      pageSize: TX_PAGE_SIZE,
     }),
     organizerHalfPriceSummary(db, user, org.id),
     salesBySource(db, user, org.id),
@@ -93,43 +99,15 @@ async function Content({ searchParams }: { searchParams: Promise<Params> }) {
             <Download aria-hidden /> Exportar CSV
           </a>
         </div>
-        <form className="mb-3 flex flex-wrap items-end gap-3" aria-label="Filtrar relatório de vendas">
-          <div>
-            <Label htmlFor="vendas-de">De</Label>
-            <Input id="vendas-de" name="de" type="date" defaultValue={period.de} className="mt-1.5 w-auto" />
-          </div>
-          <div>
-            <Label htmlFor="vendas-ate">Até</Label>
-            <Input id="vendas-ate" name="ate" type="date" defaultValue={period.ate} className="mt-1.5 w-auto" />
-          </div>
-          <div className="min-w-0 basis-full sm:basis-auto">
-            <Label htmlFor="vendas-evento">Evento</Label>
-            <Select id="vendas-evento" name="evento" defaultValue={eventId} className="mt-1.5 w-full sm:w-auto sm:max-w-xs">
-              <option value="">Todos os eventos</option>
-              {events.map((e) => (
-                <option key={e.id} value={e.id}>
-                  {e.title}
-                </option>
-              ))}
-            </Select>
-          </div>
-          <button className={buttonVariants({ variant: "secondary" })}>Aplicar</button>
-        </form>
-        <nav className="mb-4 flex flex-wrap gap-2 text-sm" aria-label="Períodos rápidos">
-          {periodPresets().map((p) => {
-            const active = p.de === period.de && p.ate === period.ate;
-            return (
-              <Link
-                key={p.label}
-                href={hrefWith(PATH, { de: p.de || undefined, ate: p.ate || undefined, evento: eventId || undefined })}
-                aria-current={active ? "true" : undefined}
-                className={buttonVariants({ variant: active ? "secondary" : "ghost", size: "sm" })}
-              >
-                {p.label}
-              </Link>
-            );
-          })}
-        </nav>
+        <ReportFilters
+          path={PATH}
+          idPrefix="vendas"
+          label="Filtrar relatório de vendas"
+          names={{ de: "de", ate: "ate", evento: "evento" }}
+          values={{ de: period.de, ate: period.ate, evento: eventId }}
+          events={events}
+          keep={{ ...txKeep, repasses }}
+        />
         <SalesReportView report={report} showEvents={!eventId} />
       </section>
 
@@ -190,7 +168,7 @@ async function Content({ searchParams }: { searchParams: Promise<Params> }) {
         {payouts.pageCount > 1 && (
           <nav aria-label="Paginação dos repasses" className="mt-3 flex items-center gap-2 text-sm">
             {payouts.page > 1 && (
-              <Link className={buttonVariants({ variant: "outline", size: "sm" })} href={`${hrefWith(PATH, { ...filters, repasses: String(payouts.page - 1) })}#repasses`}>
+              <Link className={buttonVariants({ variant: "outline", size: "sm" })} href={hrefWith(PATH, { ...filters, ...txKeep, repasses: String(payouts.page - 1) }, "#repasses")}>
                 Anterior
               </Link>
             )}
@@ -198,7 +176,7 @@ async function Content({ searchParams }: { searchParams: Promise<Params> }) {
               Página {payouts.page} de {payouts.pageCount}
             </span>
             {payouts.page < payouts.pageCount && (
-              <Link className={buttonVariants({ variant: "outline", size: "sm" })} href={`${hrefWith(PATH, { ...filters, repasses: String(payouts.page + 1) })}#repasses`}>
+              <Link className={buttonVariants({ variant: "outline", size: "sm" })} href={hrefWith(PATH, { ...filters, ...txKeep, repasses: String(payouts.page + 1) }, "#repasses")}>
                 Próxima
               </Link>
             )}
@@ -319,36 +297,70 @@ async function Content({ searchParams }: { searchParams: Promise<Params> }) {
         </div>
       </section>
 
-      <section className="mt-8">
-        <h2 className="mb-3 font-display text-lg font-bold">Transações recentes</h2>
-        <div className="overflow-x-auto rounded-2xl border border-border">
-          <table className="w-full min-w-[720px] text-sm">
-            <thead className="bg-muted text-left text-xs uppercase text-muted-foreground">
-              <tr>
-                <th className="p-3">Pedido</th>
-                <th className="p-3">Evento</th>
-                <th className="p-3">Data</th>
-                <th className="p-3">Pagamento</th>
-                <th className="p-3 text-right">Total</th>
-                <th className="p-3 text-right">Comissão</th>
-                <th className="p-3">Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {orders.map((o) => (
-                <tr key={o.id} className="border-t border-border">
-                  <td className="p-3 font-mono">{o.publicCode}</td>
-                  <td className="p-3">{o.event.title}</td>
-                  <td className="p-3">{formatDateTimeShort(o.paidAt ?? o.createdAt)}</td>
-                  <td className="p-3">{o.payments.map((p) => p.method).join(", ") || "—"}{o.isSimulated && " (simulado)"}</td>
-                  <td className="p-3 text-right tabular-nums">{formatBRL(o.totalCents)}</td>
-                  <td className="p-3 text-right tabular-nums">{formatBRL(o.commissionCents)}</td>
-                  <td className="p-3">{ORDER_STATUS[o.status].label}</td>
+      <section className="mt-8" id="transacoes" aria-labelledby="transacoes-title">
+        <h2 id="transacoes-title" className="mb-3 font-display text-lg font-bold">
+          Transações recentes
+        </h2>
+        <OrderListFilters
+          path={PATH}
+          hash="#transacoes"
+          idPrefix="transacoes"
+          label="Filtrar transações"
+          presetsLabel="Períodos rápidos das transações"
+          names={TX}
+          params={tx}
+          eventId={txEventId}
+          events={events}
+          keep={{ ...filters, repasses }}
+        />
+        <p className="mb-2 text-sm text-muted-foreground" aria-live="polite">
+          {txList.total === 1 ? "1 pedido" : `${txList.total} pedidos`}
+        </p>
+        {txList.rows.length === 0 ? (
+          <p className="rounded-2xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">Nenhum pedido encontrado com esses filtros.</p>
+        ) : (
+          <div className="overflow-x-auto rounded-2xl border border-border">
+            <table className="w-full min-w-[820px] text-sm" data-testid="transactions">
+              <thead className="bg-muted text-left text-xs uppercase text-muted-foreground">
+                <tr>
+                  <th className="p-3">Pedido</th>
+                  <th className="p-3">Comprador</th>
+                  <th className="p-3">Evento</th>
+                  <th className="p-3">Data</th>
+                  <th className="p-3">Pagamento</th>
+                  <th className="p-3 text-right">Total</th>
+                  <th className="p-3 text-right">Comissão</th>
+                  <th className="p-3">Status</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {txList.rows.map((o) => (
+                  <tr key={o.id} className="border-t border-border">
+                    <td className="p-3 font-mono">{o.publicCode}</td>
+                    <td className="p-3">{o.buyerName}</td>
+                    <td className="p-3">{o.event.title}</td>
+                    <td className="p-3">{formatDateTimeShort(o.paidAt ?? o.createdAt)}</td>
+                    <td className="p-3">
+                      {o.methods.map((m) => PAYMENT_METHOD_LABEL[m] ?? m).join(", ") || "—"}
+                      {o.isSimulated && " (simulado)"}
+                    </td>
+                    <td className="p-3 text-right tabular-nums">{formatBRL(o.totalCents)}</td>
+                    <td className="p-3 text-right tabular-nums">{formatBRL(o.commissionCents)}</td>
+                    <td className="p-3">
+                      <Badge variant={toneToBadge[ORDER_STATUS[o.status].tone]}>{ORDER_STATUS[o.status].label}</Badge>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <Pager
+          page={txList.page}
+          pageCount={txList.pageCount}
+          label="Paginação das transações"
+          href={(n) => hrefWith(PATH, { ...filters, repasses, ...txFilters, [TX.pagina]: n > 1 ? String(n) : "" }, "#transacoes")}
+        />
       </section>
     </>
   );

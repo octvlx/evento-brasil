@@ -28,7 +28,6 @@ describe("painel do organizador", () => {
     const dash = await organizerDashboard(db, owner, org.id);
     expect(dash.upcomingEvents.map((e) => e.id)).toEqual([mine.id]);
     expect(dash.upcomingEvents[0]).toMatchObject({ sold: 2, checkedIn: 0, capacity: 1000 });
-    expect(dash.recentOrders?.map((o) => o.event.title)).toEqual([mine.title]);
     expect(dash.eventPerformance).toEqual([expect.objectContaining({ id: mine.id, sold: 2, grossCents: 20000, refundCents: 0 })]);
     // Evento publicado em menos de 7 dias e sem equipe de check-in gera pendência.
     expect(dash.alerts.some((a) => a.text.includes("equipe de check-in"))).toBe(true);
@@ -42,12 +41,11 @@ describe("painel do organizador", () => {
     await makeEvent(org);
 
     const asManager = await organizerDashboard(db, manager, org.id);
-    expect(asManager.recentOrders).toBeNull();
     expect(asManager.eventPerformance).toBeNull();
     expect(asManager.upcomingEvents).toHaveLength(1);
 
     const asFinance = await organizerDashboard(db, finance, org.id);
-    expect(asFinance.recentOrders).toEqual([]);
+    expect(asFinance.eventPerformance).toEqual([expect.objectContaining({ sold: 0 })]);
 
     await expect(organizerDashboard(db, await makeUser(), org.id)).rejects.toMatchObject({ code: "FORBIDDEN" });
     const staff = await makeUser();
