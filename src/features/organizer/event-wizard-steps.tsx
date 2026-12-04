@@ -12,6 +12,7 @@ import { BR_TIMEZONES } from "@/lib/br";
 import { cn } from "@/lib/utils";
 import { lookupVenuePostalCodeAction, uploadCoverAction } from "./actions";
 import { MunicipalityCombobox } from "./municipality-combobox";
+import { SalesUntilEventEndButton } from "./sales-until-event-end";
 import type { WizardValues } from "./wizard-steps";
 
 export type Errors = Record<string, string>;
@@ -66,7 +67,7 @@ function Tip({ children }: { children: ReactNode }) {
 }
 
 /** Data e horário em campos separados, gravados como "AAAA-MM-DDTHH:mm" (horário local do evento). */
-function DateTimeField({ form, name, label, help, error }: { form: Form; name: "startsAtLocal" | "endsAtLocal" | "salesStartLocal" | "salesEndLocal"; label: string; help?: string; error?: string }) {
+function DateTimeField({ form, name, label, help, error, children }: { form: Form; name: "startsAtLocal" | "endsAtLocal" | "salesStartLocal" | "salesEndLocal"; label: string; help?: string; error?: string; children?: ReactNode }) {
   const value = (useWatch({ control: form.control, name }) as string) ?? "";
   const [date = "", time = ""] = value.split("T");
   const set = (d: string, t: string) => form.setValue(name, d || t ? `${d}T${t}` : "", { shouldDirty: true });
@@ -89,6 +90,7 @@ function DateTimeField({ form, name, label, help, error }: { form: Form; name: "
           <Input id={`${id}-time`} type="time" className="w-32" value={time} aria-invalid={!!error} aria-describedby={describedBy} onChange={(e) => set(date, e.target.value)} />
         </div>
       </div>
+      {children}
       {help && (
         <p id={`${id}-help`} className="mt-1.5 text-xs text-muted-foreground">
           {help}
@@ -383,6 +385,7 @@ function WizardMunicipality({ form, errors }: { form: Form; errors: Errors }) {
 
 // ── Etapa 3 (campos do evento; os tipos de ingresso ficam fora deste formulário) ──
 export function StepTicketsSettings({ form, errors }: { form: Form; errors: Errors }) {
+  const endsAtLocal = useWatch({ control: form.control, name: "endsAtLocal" });
   return (
     <div className="grid gap-5 sm:grid-cols-2">
       <Field name="capacity" label="Capacidade total" error={errors.capacity} help="Quantas pessoas cabem no evento, somando todos os ingressos.">
@@ -395,7 +398,9 @@ export function StepTicketsSettings({ form, errors }: { form: Form; errors: Erro
         {(a) => <Input {...a} type="number" min={1} max={1000} step="1" inputMode="numeric" placeholder="Sem limite" {...reg(form, "maxTicketsPerAccount")} />}
       </Field>
       <DateTimeField form={form} name="salesStartLocal" label="Início das vendas" error={errors.salesStartLocal} />
-      <DateTimeField form={form} name="salesEndLocal" label="Fim das vendas" error={errors.salesEndLocal} help="Até o fim do evento. Cada ingresso pode ter um período próprio (lotes)." />
+      <DateTimeField form={form} name="salesEndLocal" label="Fim das vendas" error={errors.salesEndLocal} help="Até o fim do evento. Cada ingresso pode ter um período próprio (lotes).">
+        <SalesUntilEventEndButton id={fieldId("salesEndLocal")} eventEndLocal={endsAtLocal} onPick={(v) => form.setValue("salesEndLocal", v, { shouldDirty: true })} />
+      </DateTimeField>
     </div>
   );
 }

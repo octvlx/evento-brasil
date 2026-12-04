@@ -9,6 +9,7 @@ import { TICKET_KIND } from "@/lib/labels";
 import { centsToInput, formatBRL, parseBRLToCents } from "@/lib/money";
 import { deleteTicketTypeAction, saveTicketTypeAction } from "./actions";
 import { SeatGridEditor } from "@/features/seats/seat-grid-editor";
+import { SalesUntilEventEndButton } from "./sales-until-event-end";
 
 export interface ManagedTicketType {
   id: string;
@@ -46,8 +47,11 @@ export function TicketTypesManager({
   locked,
   estimates,
   allowDuplicate,
+  eventEndLocal,
 }: {
   eventId: string;
+  /** Término do evento ("AAAA-MM-DDTHH:mm", horário local do evento) para o atalho "Até o fim do evento". */
+  eventEndLocal?: string;
   items: ManagedTicketType[];
   locked?: boolean;
   estimates?: Record<string, TicketEstimate>;
@@ -207,6 +211,7 @@ export function TicketTypesManager({
             <div>
               <Label htmlFor="tt-e">Fim das vendas (opcional)</Label>
               <Input id="tt-e" type="datetime-local" className="mt-1.5" value={f.salesEndLocal} onChange={(e) => setF({ ...f, salesEndLocal: e.target.value })} />
+              <SalesUntilEventEndButton id="tt-e" eventEndLocal={eventEndLocal} missingHint="Informe o término do evento para usar este atalho." onPick={(v) => setF({ ...f, salesEndLocal: v })} />
             </div>
             <div className="flex flex-col justify-end gap-2 text-sm">
               <label className="flex items-center gap-2">
