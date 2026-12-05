@@ -47,6 +47,41 @@ const TABS: [ExternalEventReview, string][] = [
   ["HIDDEN", "Ocultos"],
 ];
 
+/** As importações mais recentes ficam à vista; as anteriores, em "Ver mais". */
+const RUNS_SHOWN = 3;
+
+type ImportRun = Awaited<ReturnType<typeof adminListImportRuns>>[number];
+
+function runItem(r: ImportRun) {
+  const st = RUN_STATUS[r.status];
+  const errors = Array.isArray(r.errors) ? (r.errors as { url?: string; error?: string }[]) : [];
+  return (
+    <li key={r.id} className="p-4 text-sm">
+      <p className="flex flex-wrap items-center gap-2">
+        <span className="font-semibold">{r.source.name}</span> <Badge variant={st.variant}>{st.label}</Badge>
+        <span className="text-xs text-muted-foreground">
+          {formatEventDateTime(r.startedAt, "America/Sao_Paulo")} · {r.trigger === "CRON" ? "automática" : "manual"}
+        </span>
+      </p>
+      <p className="mt-1 text-xs text-muted-foreground">
+        {r.pagesFetched} páginas · {r.eventsSeen} eventos lidos · {r.created} novos · {r.updated} atualizados · {r.unchanged} sem mudança · {r.skippedPast} já aconteceram (ignorados) · {r.failed} com erro
+      </p>
+      {errors.length > 0 && (
+        <details className="mt-2">
+          <summary className="cursor-pointer text-xs font-semibold text-destructive">Ver erros ({errors.length})</summary>
+          <ul className="mt-1 space-y-1 text-xs text-muted-foreground">
+            {errors.map((e, i) => (
+              <li key={i} className="break-all">
+                {e.url} — {e.error}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </li>
+  );
+}
+
 export default function AdminExternalEvents({ searchParams }: PageProps<"/admin/eventos-externos">) {
   return (
     <Suspense fallback={<Skeleton className="h-96" />}>
@@ -144,37 +179,18 @@ async function Content({ searchParams }: { searchParams: PageProps<"/admin/event
         {runs.length === 0 ? (
           <p className="rounded-2xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">Nenhuma importação ainda.</p>
         ) : (
-          <ul className="divide-y divide-border rounded-2xl border border-border bg-card">
-            {runs.map((r) => {
-              const st = RUN_STATUS[r.status];
-              const errors = Array.isArray(r.errors) ? (r.errors as { url?: string; error?: string }[]) : [];
-              return (
-                <li key={r.id} className="p-4 text-sm">
-                  <p className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold">{r.source.name}</span> <Badge variant={st.variant}>{st.label}</Badge>
-                    <span className="text-xs text-muted-foreground">
-                      {formatEventDateTime(r.startedAt, "America/Sao_Paulo")} · {r.trigger === "CRON" ? "automática" : "manual"}
-                    </span>
-                  </p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {r.pagesFetched} páginas · {r.eventsSeen} eventos lidos · {r.created} novos · {r.updated} atualizados · {r.unchanged} sem mudança · {r.skippedPast} já aconteceram (ignorados) · {r.failed} com erro
-                  </p>
-                  {errors.length > 0 && (
-                    <details className="mt-2">
-                      <summary className="cursor-pointer text-xs font-semibold text-destructive">Ver erros ({errors.length})</summary>
-                      <ul className="mt-1 space-y-1 text-xs text-muted-foreground">
-                        {errors.map((e, i) => (
-                          <li key={i} className="break-all">
-                            {e.url} — {e.error}
-                          </li>
-                        ))}
-                      </ul>
-                    </details>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
+          <>
+            <ul className="divide-y divide-border rounded-2xl border border-border bg-card">{runs.slice(0, RUNS_SHOWN).map(runItem)}</ul>
+            {runs.length > RUNS_SHOWN && (
+              <details className="group mt-2">
+                <summary className="cursor-pointer list-none text-sm font-semibold text-secondary hover:underline">
+                  <span className="group-open:hidden">Ver mais ({runs.length - RUNS_SHOWN})</span>
+                  <span className="hidden group-open:inline">Ver menos</span>
+                </summary>
+                <ul className="mt-2 divide-y divide-border rounded-2xl border border-border bg-card">{runs.slice(RUNS_SHOWN).map(runItem)}</ul>
+              </details>
+            )}
+          </>
         )}
       </section>
 
