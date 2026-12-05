@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Suspense } from "react";
 import { PanelFrame } from "./panel-frame";
 import { PanelNavLinks, PanelNavList, type PanelNavItem } from "./panel-nav";
@@ -70,13 +71,16 @@ export function StatCard({
   label,
   value,
   hint,
+  href,
 }: {
   label: string;
   value: string;
   hint?: string;
+  /** Com link, o cartão inteiro leva à lista correspondente. */
+  href?: string;
 }) {
-  return (
-    <div className="rounded-2xl border border-border bg-card p-4 shadow-card">
+  const body = (
+    <>
       <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
         {label}
       </p>
@@ -84,6 +88,17 @@ export function StatCard({
         {value}
       </p>
       {hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
-    </div>
+    </>
+  );
+  const box = "rounded-2xl border border-border bg-card p-4 shadow-card";
+  return href ? (
+    <Link
+      href={href}
+      className={`${box} block transition-colors hover:border-primary/40 hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary`}
+    >
+      {body}
+    </Link>
+  ) : (
+    <div className={box}>{body}</div>
   );
 }
