@@ -79,6 +79,138 @@ export function AdminRolesEditor({
  * Redefinir o 2FA de outra pessoa (suporte): pede o motivo e o código do
  * aplicativo do próprio admin. O servidor revalida tudo.
  */
+/** Campo do código do autenticador de quem decide (ações sensíveis sobre outra conta). */
+function AdminCodeInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <Input
+      placeholder="Seu código de 6 dígitos"
+      value={value}
+      onChange={(e) => onChange(e.target.value.replace(/[^\d ]/g, "").slice(0, 7))}
+      inputMode="numeric"
+      autoComplete="one-time-code"
+      className="h-9 font-mono text-xs"
+      aria-label="Seu código do aplicativo autenticador"
+    />
+  );
+}
+
+const codeComplete = (code: string) => code.replace(/\s/g, "").length === 6;
+
+/** Dá acesso ao painel a uma conta comum (só super admin vê; o servidor confere de novo). */
+export function GrantAdminAccessForm({
+  roles,
+  action,
+}: {
+  roles: { value: string; name: string; description: string }[];
+  action: (roles: string[], adminCode: string) => Promise<ActionResult>;
+}) {
+  const [pending, start] = useTransition();
+  const [open, setOpen] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [code, setCode] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  if (!open)
+    return (
+      <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+        Tornar administrador
+      </Button>
+    );
+  return (
+    <form
+      className="flex max-w-xs flex-col gap-2 rounded-xl border border-border p-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        start(async () => {
+          const r = await action(selected, code);
+          if (!r.ok) setError(r.error);
+          else {
+            setOpen(false);
+            setError(null);
+          }
+        });
+      }}
+    >
+      <p className="text-xs">A pessoa passa a entrar no painel admin com os papéis escolhidos e precisa ativar o 2FA no primeiro acesso.</p>
+      <fieldset className="space-y-1.5">
+        <legend className="mb-1 text-xs font-semibold">Papéis de administrador</legend>
+        {roles.map((r) => (
+          <label key={r.value} className="flex items-start gap-2 text-xs">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={selected.includes(r.value)}
+              onChange={(e) => setSelected((s) => (e.target.checked ? [...s, r.value] : s.filter((x) => x !== r.value)))}
+            />
+            <span>
+              <strong>{r.name}</strong> — {r.description}
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      <AdminCodeInput value={code} onChange={setCode} />
+      <div className="flex gap-1">
+        <Button size="sm" disabled={pending || selected.length === 0 || !codeComplete(code)}>
+          {pending ? "…" : "Dar acesso"}
+        </Button>
+        <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(false)}>
+          Voltar
+        </Button>
+      </div>
+      {error && (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      )}
+    </form>
+  );
+}
+
+/** Tira o acesso ao painel de outro admin; a conta continua como cliente. */
+export function RevokeAdminAccessButton({ action }: { action: (adminCode: string) => Promise<ActionResult> }) {
+  const [pending, start] = useTransition();
+  const [open, setOpen] = useState(false);
+  const [code, setCode] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  if (!open)
+    return (
+      <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+        Remover acesso de admin
+      </Button>
+    );
+  return (
+    <form
+      className="flex max-w-xs flex-col gap-1.5 rounded-xl border border-border p-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        start(async () => {
+          const r = await action(code);
+          if (!r.ok) setError(r.error);
+          else {
+            setOpen(false);
+            setError(null);
+          }
+        });
+      }}
+    >
+      <p className="text-xs">A pessoa perde o painel admin na próxima página que abrir. Pedidos, ingressos e organizações continuam.</p>
+      <AdminCodeInput value={code} onChange={setCode} />
+      <div className="flex gap-1">
+        <Button size="sm" variant="destructive" disabled={pending || !codeComplete(code)}>
+          {pending ? "…" : "Remover acesso"}
+        </Button>
+        <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(false)}>
+          Voltar
+        </Button>
+      </div>
+      {error && (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      )}
+    </form>
+  );
+}
+
 export function ResetTwoFactorButton({ action }: { action: (adminCode: string, reason: string) => Promise<ActionResult> }) {
   const [pending, start] = useTransition();
   const [open, setOpen] = useState(false);

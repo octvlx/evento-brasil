@@ -14,6 +14,7 @@ import { moderateEvent, setEventFeatured, setEventSuspended } from "@/server/ser
 import { reviewOrganization, setAutoPublish, setOrganizationSuspended } from "@/server/services/organizers";
 import { adminRefundOrder, processRefund } from "@/server/services/refunds";
 import { setAdminRoles, setUserSuspended } from "@/server/services/users";
+import { grantAdminAccess, revokeAdminAccess } from "@/server/services/admin-access";
 import { assignCancellationRequest } from "@/server/services/cancellation-requests";
 import { adminResetTwoFactor } from "@/server/services/two-factor";
 import { adminDeleteAccount } from "@/server/services/account-deletion";
@@ -65,6 +66,16 @@ export const adminCancelEventAction = async (id: string, reason?: string) =>
   run((a) => cancelEvent(db, getPaymentAdapter(), a, id, reason ?? "", { asAdmin: true }));
 export const suspendUserAction = async (id: string, suspended: boolean, reason?: string) => run((a) => setUserSuspended(db, a, id, suspended, reason));
 export const setAdminRolesAction = async (id: string, roles: string[]) => run((a) => setAdminRoles(db, a, id, Array.isArray(roles) ? roles.map(String) : []));
+export const grantAdminAccessAction = async (id: string, roles: string[], adminCode: string) =>
+  run(async (a) => {
+    await rateLimit(`admin-access:${a.id}`, 10, 15 * 60_000);
+    await grantAdminAccess(db, a, String(id), { roles: Array.isArray(roles) ? roles.map(String) : [], adminCode: String(adminCode) });
+  });
+export const revokeAdminAccessAction = async (id: string, adminCode: string) =>
+  run(async (a) => {
+    await rateLimit(`admin-access:${a.id}`, 10, 15 * 60_000);
+    await revokeAdminAccess(db, a, String(id), { adminCode: String(adminCode) });
+  });
 export const resetUserTwoFactorAction = async (id: string, adminCode: string, reason: string) =>
   run(async (a) => {
     await rateLimit(`mfa-admin-reset:${a.id}`, 10, 15 * 60_000);
