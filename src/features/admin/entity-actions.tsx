@@ -1,15 +1,26 @@
 // Ações do admin sobre evento, organização e usuário: as mesmas na lista e na página de
 // detalhe. Cada ação revalida a permissão no servidor (features/admin/actions.ts).
 import type { AdminRole, EventStatus, OrganizationStatus, UserStatus } from "@/generated/prisma/client";
-import { AdminActionButton, AdminRolesEditor, DeleteAccountButton, DeleteOrganizationButton, RejectOrganizationButton, ResetTwoFactorButton } from "@/features/admin/controls";
+import {
+  AdminActionButton,
+  AdminRolesEditor,
+  DeleteAccountButton,
+  DeleteOrganizationButton,
+  GrantAdminAccessForm,
+  RejectOrganizationButton,
+  ResetTwoFactorButton,
+  RevokeAdminAccessButton,
+} from "@/features/admin/controls";
 import {
   adminCancelEventAction,
   autoPublishAction,
   deleteOrganizationAction,
   deleteUserAccountAction,
   featureEventAction,
+  grantAdminAccessAction,
   moderateEventAction,
   resetUserTwoFactorAction,
+  revokeAdminAccessAction,
   rejectOrganizationDeletionAction,
   reviewOrganizationAction,
   setAdminRolesAction,
@@ -143,7 +154,13 @@ export function UserAdminActions({ u, admin }: { u: ManagedUser; admin: AdminVie
   return (
     <div className="flex flex-wrap items-start gap-2">
       {adminHas(admin.adminRoles, "admins:manage") && u.platformRole === "ADMIN" && (
-        <AdminRolesEditor current={u.adminRoles} roles={roleOptions} action={setAdminRolesAction.bind(null, u.id)} />
+        <>
+          <AdminRolesEditor current={u.adminRoles} roles={roleOptions} action={setAdminRolesAction.bind(null, u.id)} />
+          <RevokeAdminAccessButton action={revokeAdminAccessAction.bind(null, u.id)} />
+        </>
+      )}
+      {adminHas(admin.adminRoles, "admins:manage") && u.platformRole !== "ADMIN" && u.status === "ACTIVE" && (
+        <GrantAdminAccessForm roles={roleOptions} action={grantAdminAccessAction.bind(null, u.id)} />
       )}
       {canManage && u.totpEnabledAt && <ResetTwoFactorButton action={resetUserTwoFactorAction.bind(null, u.id)} />}
       {canManage &&

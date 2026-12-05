@@ -18,7 +18,7 @@ import { audit } from "../audit";
 import { DUMMY_HASH, hashPassword, verifyPassword } from "../auth/password";
 import { assertAcceptableNewPassword } from "../auth/breached-password";
 import { assertActive, type Actor, assertAdminPermission, assertCanManageUser } from "../auth/permissions";
-import { ADMIN_ROLES } from "../auth/admin-roles";
+import { lockManagerAndTarget, parseAdminRoles } from "./admin-access";
 import { AppError, notFound } from "../errors";
 import { BUYER_KINDS, recordAcceptanceTx } from "./terms";
 
@@ -205,12 +205,11 @@ export async function changePassword(db: Db, actor: Actor, raw: unknown, current
 export async function setAdminRoles(db: Db, admin: Actor, userId: string, roles: readonly string[]) {
   assertAdminPermission(admin, "admins:manage");
   if (userId === admin.id) throw new AppError("VALIDATION", "Você não pode alterar os próprios papéis.");
-  const next = ADMIN_ROLES.filter((r) => roles.includes(r));
-  if (next.length !== new Set(roles).size) throw new AppError("VALIDATION", "Papel de administrador inválido.");
-  if (!next.length) throw new AppError("VALIDATION", "Escolha ao menos um papel.");
+  const next = parseAdminRoles(roles);
   return db.$transaction(async (tx) => {
-    const target = await tx.user.findUnique({ where: { id: userId }, select: { platformRole: true, adminRoles: true, anonymizedAt: true } });
-    if (!target) throw new AppError("NOT_FOUND", "Usuário não encontrado.");
+    // Sob trava de quem decide e do alvo: dois superadmins tirando o papel um do outro
+    // ao mesmo tempo não deixam a plataforma sem nenhum.
+    const target = await lockManagerAndTarget(tx, admin, userId);
     if (target.platformRole !== "ADMIN" || target.anonymizedAt) throw new AppError("INVALID_STATE", "Esta conta não é de administrador.");
     await tx.user.update({ where: { id: userId }, data: { adminRoles: next } });
     await audit(tx, {
