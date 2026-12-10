@@ -65,6 +65,14 @@ export interface FeeBreakdown {
 }
 
 /** Regra em texto curto ("5% + R$ 2,50 por ingresso"), igual na home e em /publique-seu-evento. */
+/** Nome da condição com data de fim (regra de plataforma com activeTo), mostrado no site. */
+export const PROMOTION_NAME = "Promoção de inauguração";
+
+/** Último dia da promoção: o fim gravado é a meia-noite seguinte (horário de Brasília). */
+export function promotionLastDay(activeTo: Date): Date {
+  return new Date(activeTo.getTime() - 1);
+}
+
 export function commissionHeadline(rule: Pick<FeeRule, "percentBps" | "fixedCentsPerTicket">): string {
   const percent = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 }).format(rule.percentBps / 100);
   return rule.fixedCentsPerTicket > 0 ? `${percent}% + ${formatBRL(rule.fixedCentsPerTicket)} por ingresso` : `${percent}% por ingresso`;

@@ -6,6 +6,7 @@ import { db } from "@/server/db";
 import { requireAdmin } from "@/server/auth/current";
 import { AppError, toActionResult, type ActionResult } from "@/server/errors";
 import type { OrganizerReviewArea } from "@/lib/labels";
+import { zonedLocalToUtc } from "@/lib/datetime";
 import { assertAdminPermission } from "@/server/auth/permissions";
 import { getPaymentAdapter } from "@/server/payments";
 import { cancelEvent } from "@/server/services/cancellation";
@@ -122,9 +123,18 @@ export async function saveCommissionRuleAction(_prev: ActionResult | undefined, 
     // Valor fixo retido: com o split do Mercado Pago, a parte que fica com o organizador
     // vira saldo devedor dele, compensado nas próximas vendas (ledger.postSplitTrueUp).
     fixedFeeRefundable: formData.get("fixedFeeNonRefundable") !== "on",
+    promoUntil: formData.get("promoUntil") || undefined,
   });
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Dados inválidos." };
   const v = parsed.data;
+  let activeTo: Date | undefined;
+  if (v.promoUntil) {
+    // Vale o dia inteiro informado: termina à meia-noite seguinte, no horário de Brasília.
+    const next = new Date(`${v.promoUntil}T00:00:00Z`);
+    if (!Number.isFinite(next.getTime()) || next.toISOString().slice(0, 10) !== v.promoUntil) return { ok: false, error: "Data de fim da promoção inválida." };
+    next.setUTCDate(next.getUTCDate() + 1);
+    activeTo = zonedLocalToUtc(`${next.toISOString().slice(0, 10)}T00:00`, "America/Sao_Paulo");
+  }
   return run((a) =>
     setCommissionRule(db, a, {
       scope: v.scope,
@@ -136,6 +146,7 @@ export async function saveCommissionRuleAction(_prev: ActionResult | undefined, 
       processingFeeBearer: v.processingFeeBearer,
       refundCommissionOnRefund: v.refundCommissionOnRefund,
       fixedFeeRefundable: v.fixedFeeRefundable,
+      activeTo,
     }),
   );
 }

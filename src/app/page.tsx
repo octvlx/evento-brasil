@@ -11,7 +11,8 @@ import { FullRowsGrid } from "@/components/site/full-rows-grid";
 import { CategoryChips } from "@/components/site/category-chips";
 import { SmartEventSearch } from "@/components/site/smart-event-search";
 import { EventCarousel } from "@/components/site/event-carousel";
-import { commissionHeadline } from "@/features/fees/policy";
+import { commissionHeadline, PROMOTION_NAME, promotionLastDay } from "@/features/fees/policy";
+import { formatDateShort } from "@/lib/datetime";
 import { BRAND } from "@/lib/brand";
 import { PUBLISH_EVENT_INFO_HREF } from "@/lib/help-links";
 import { formatBRL } from "@/lib/money";
@@ -298,12 +299,24 @@ async function CommissionSummary() {
   if (!rule) return null;
   // O valor fixo é sempre do comprador; o percentual, de quem a regra disser.
   const how =
-    rule.bearer === "BUYER"
+    rule.percentBps === 0 && rule.fixedCentsPerTicket > 0
+      ? `0% de comissão para a organização: só ${formatBRL(rule.fixedCentsPerTicket)} por ingresso, pagos pelo comprador como taxa de serviço`
+      : rule.bearer === "BUYER"
       ? `${commissionHeadline(rule)}, paga pelo comprador como taxa de serviço`
       : rule.fixedCentsPerTicket > 0
         ? `${commissionHeadline({ ...rule, fixedCentsPerTicket: 0 }).replace(" por ingresso", "")} descontada do seu repasse, mais ${formatBRL(rule.fixedCentsPerTicket)} por ingresso pagos pelo comprador como taxa de serviço`
         : `${commissionHeadline(rule)}, descontada do seu repasse`;
-  return <>Comissão padrão de {how} — ingressos gratuitos não pagam comissão.</>;
+  if (rule.activeTo) {
+    return (
+      <>
+        <strong className="font-semibold text-lime">
+          {PROMOTION_NAME} até {formatDateShort(promotionLastDay(rule.activeTo))}:
+        </strong>{" "}
+        {how} — ingressos gratuitos não pagam comissão.
+      </>
+    );
+  }
+  return <>{rule.percentBps === 0 ? `${how[0].toUpperCase()}${how.slice(1)}` : `Comissão padrão de ${how}`} — ingressos gratuitos não pagam comissão.</>;
 }
 
 async function FeaturedOrganizers() {

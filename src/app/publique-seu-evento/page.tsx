@@ -18,7 +18,8 @@ import {
 } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/primitives";
-import { commissionHeadline, computeFees } from "@/features/fees/policy";
+import { commissionHeadline, computeFees, PROMOTION_NAME, promotionLastDay } from "@/features/fees/policy";
+import { formatDateShort } from "@/lib/datetime";
 import { PayoutSimulator } from "@/features/fees/payout-simulator";
 import { ProducerLeadForm } from "@/features/producer-leads/lead-form";
 import { OrganizerOriginCapture } from "@/features/producer-leads/origin-capture";
@@ -98,6 +99,9 @@ export default function PublishEventPage() {
               Plataforma para vender ingressos de shows, festas, teatro e eventos: cadastre sua organização, crie o evento e venda com PIX ou cartão, ou distribua ingressos gratuitos com QR
               Code. Veja abaixo como funciona, quanto custa e o que muda para eventos gratuitos.
             </p>
+            <Suspense fallback={null}>
+              <PromotionBadge />
+            </Suspense>
             <div className="mt-7 flex flex-wrap gap-3">
               <Link href={START_PUBLISHING_HREF} className={buttonVariants({ variant: "accent", size: "lg" })}>
                 Começar a publicar <ArrowRight aria-hidden />
@@ -304,6 +308,27 @@ const FAQ: [string, string][] = [
   ],
 ];
 
+/** Selo da abertura: só aparece com uma promoção (regra de plataforma com data de fim). */
+async function PromotionBadge() {
+  await connection();
+  const rule = await currentPlatformCommissionRule(db);
+  if (!rule?.activeTo) return null;
+  const offer =
+    rule.percentBps === 0
+      ? rule.fixedCentsPerTicket > 0
+        ? `0% de comissão: só ${formatBRL(rule.fixedCentsPerTicket)} por ingresso, pagos pelo comprador`
+        : "0% de comissão"
+      : commissionHeadline(rule);
+  return (
+    <p className="mt-5 inline-flex flex-wrap items-center gap-x-2 rounded-2xl bg-lime px-4 py-2 text-sm font-bold text-night" data-testid="promotion-badge">
+      <span className="uppercase tracking-wide">{PROMOTION_NAME}</span>
+      <span>
+        {offer}. Até {formatDateShort(promotionLastDay(rule.activeTo))}.
+      </span>
+    </p>
+  );
+}
+
 /** Valores da regra de comissão de plataforma vigente; exemplos calculados com a mesma função do checkout. */
 async function Fees() {
   await connection();
@@ -328,11 +353,22 @@ async function Fees() {
     ? `O valor fixo de ${formatBRL(fixed)} por ingresso não é devolvido quando o comprador desiste depois de ${ARREPENDIMENTO_DAYS} dias da compra; no arrependimento (até ${ARREPENDIMENTO_DAYS} dias) e em alteração ou cancelamento do evento, tudo é devolvido.`
     : undefined;
   const refundReturned = commissionReturnedOnRefund(rule, getPaymentAdapter().isSimulated);
+  // Promoção: a versão agendada para o fim dela é a que volta a valer.
+  const after = rule.activeTo ? await db.commissionRule.findFirst({ where: { scope: "PLATFORM", activeFrom: rule.activeTo } }) : null;
   return (
     <div className="mt-6 grid gap-4 lg:grid-cols-[1fr_1.1fr]">
       <div className="rounded-2xl border border-border bg-card p-6 shadow-card">
-        <p className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Comissão padrão da plataforma</p>
+        <p className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+          {rule.activeTo ? `${PROMOTION_NAME} · até ${formatDateShort(promotionLastDay(rule.activeTo))}` : "Comissão padrão da plataforma"}
+        </p>
         <p className="mt-1 font-display text-4xl font-extrabold">{what}</p>
+        {rule.activeTo && (
+          <p className="mt-2 text-sm text-muted-foreground" data-testid="promotion-terms">
+            {rule.percentBps === 0 ? "Sem comissão descontada do seu repasse. " : ""}
+            Vale para os ingressos vendidos até {formatDateShort(promotionLastDay(rule.activeTo))}, inclusive; cada pedido mantém as taxas da data da compra.
+            {after ? ` Depois, a comissão padrão volta a ser de ${commissionHeadline(after)}.` : ""}
+          </p>
+        )}
         {fixed > 0 && (
           <dl className="mt-3 grid grid-cols-2 gap-2 text-sm" data-testid="commission-parts">
             <div className="rounded-xl bg-muted px-3 py-2">

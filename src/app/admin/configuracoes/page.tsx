@@ -30,6 +30,7 @@ async function Content() {
     db.event.findMany({ where: { status: { in: ["DRAFT", "PENDING_REVIEW", "PUBLISHED"] } }, select: { id: true, title: true }, orderBy: { startsAt: "asc" } }),
   ]);
   const retentionAvailable = getPaymentAdapter().isSimulated;
+  const now = new Date();
   return (
     <>
       <PageTitle
@@ -58,7 +59,7 @@ async function Content() {
           </thead>
           <tbody>
             {rules.map((r) => (
-              <tr key={r.id} className={`border-t border-border ${r.activeTo ? "opacity-60" : ""}`}>
+              <tr key={r.id} className={`border-t border-border ${r.activeTo && r.activeTo <= now ? "opacity-60" : ""}`}>
                 <td className="p-3 font-mono text-xs">{r.policyVersion}</td>
                 <td className="p-3">{r.scope === "PLATFORM" ? "Plataforma" : r.scope === "ORGANIZATION" ? r.organization?.name : r.event?.title}</td>
                 <td className="p-3 text-right tabular-nums">{(r.percentBps / 100).toFixed(2)}</td>
@@ -67,7 +68,8 @@ async function Content() {
                 <td className="p-3">{r.processingFeeBearer === "ORGANIZER" ? "Organizador" : "Plataforma"}</td>
                 <td className="p-3">{r.fixedCentsPerTicket ? (r.fixedFeeRefundable ? "Devolvido" : "Retido") : "—"}</td>
                 <td className="p-3 text-xs">
-                  {formatDateTimeShort(r.activeFrom)} → {r.activeTo ? formatDateTimeShort(r.activeTo) : "vigente"}
+                  {formatDateTimeShort(r.activeFrom)} → {r.activeTo ? formatDateTimeShort(r.activeTo) : "sem fim"}
+                  {r.activeFrom > now ? " · agendada" : !r.activeTo || r.activeTo > now ? " · vigente" : ""}
                 </td>
                 <td className="p-3 text-right tabular-nums">{r._count.orders}</td>
                 <td className="p-3">
