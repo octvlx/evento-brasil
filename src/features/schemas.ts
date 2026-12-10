@@ -370,9 +370,14 @@ export const commissionRuleInputSchema = z.object({
   processingFeeBearer: z.enum(["ORGANIZER", "PLATFORM"]),
   refundCommissionOnRefund: z.coerce.boolean().default(true),
   fixedFeeRefundable: z.coerce.boolean().default(true),
+  /** Último dia da promoção (AAAA-MM-DD, horário de Brasília), inclusive. */
+  promoUntil: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Data de fim da promoção inválida.")
+    .optional(),
 });
 
 /** Edição de uma versão sem pedidos: só os valores (escopo e alvo não mudam). */
-export const commissionRuleValuesSchema = commissionRuleInputSchema.omit({ scope: true, organizationId: true, eventId: true });
+export const commissionRuleValuesSchema = commissionRuleInputSchema.omit({ scope: true, organizationId: true, eventId: true, promoUntil: true });
 
 export const ufSchema = z.enum(UF_CODES);

@@ -629,6 +629,13 @@ export function CommissionRuleForm({
             " Com o Mercado Pago, o estorno devolve a comissão proporcionalmente; a parte do valor fixo que fica com o organizador vira saldo devedor dele e é descontada das próximas vendas."}
         </p>
       </div>
+      <div className="sm:col-span-3">
+        <Label htmlFor="promoUntil">Promoção até (opcional)</Label>
+        <Input id="promoUntil" name="promoUntil" type="date" aria-describedby="promo-until-note" className="mt-1.5 sm:max-w-xs" />
+        <p id="promo-until-note" className="mt-1 text-xs text-muted-foreground">
+          Vale até o fim desse dia (horário de Brasília). Depois, volta sozinha a regra que esta substitui. O site mostra a promoção e a data de fim.
+        </p>
+      </div>
       <section aria-labelledby="commission-preview-title" className="rounded-2xl border border-border bg-muted/40 p-4 sm:col-span-3">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <h3 id="commission-preview-title" className="text-sm font-bold">

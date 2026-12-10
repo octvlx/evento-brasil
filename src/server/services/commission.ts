@@ -110,9 +110,14 @@ export interface NewRuleInput {
   refundCommissionOnRefund: boolean;
   /** false: o valor fixo por ingresso não volta ao comprador (ver retainedFixedFeeCents). */
   fixedFeeRefundable?: boolean;
+  /**
+   * Fim da vigência (promoção). Nesse instante volta a valer, sozinha, uma versão com os
+   * valores da regra que esta substitui; sem fim, a versão vale até a próxima.
+   */
+  activeTo?: Date;
 }
 
-export type RuleValues = Omit<NewRuleInput, "scope" | "organizationId" | "eventId">;
+export type RuleValues = Omit<NewRuleInput, "scope" | "organizationId" | "eventId" | "activeTo">;
 
 /** Próximo número de versão do alvo: maior número já usado + 1 (versões excluídas não voltam). */
 async function nextVersionNumber(tx: Tx, target: { scope: CommissionScope; organizationId: string | null; eventId: string | null }) {
@@ -120,7 +125,15 @@ async function nextVersionNumber(tx: Tx, target: { scope: CommissionScope; organ
   return rows.reduce((max, r) => Math.max(max, Number(/:v(\d+)$/.exec(r.policyVersion)?.[1] ?? 0)), 0) + 1;
 }
 
-/** Nova versão de regra: encerra a vigente do mesmo escopo/alvo e cria outra. Regras antigas permanecem. */
+const MAX_PROMOTION_MS = 366 * 24 * 60 * 60_000;
+
+/**
+ * Nova versão de regra: encerra a vigente do mesmo escopo/alvo e cria outra. Regras antigas
+ * permanecem. Com `activeTo` (promoção), agenda para esse instante uma versão com os valores
+ * que voltariam a valer: os da regra substituída ou, se ela já era uma promoção, os da
+ * versão que estava agendada para depois dela. Versões ainda não iniciadas do mesmo alvo
+ * (nenhum pedido pode usá-las) são substituídas.
+ */
 export async function setCommissionRule(db: Db, actor: Actor, input: NewRuleInput): Promise<CommissionRule> {
   assertAdminPermission(actor, "finance:commissions");
   if (input.scope === "EVENT" && !input.eventId) throw new AppError("VALIDATION", "Informe o evento.");
@@ -132,7 +145,27 @@ export async function setCommissionRule(db: Db, actor: Actor, input: NewRuleInpu
   };
   return db.$transaction(async (tx) => {
     const now = new Date();
-    await tx.commissionRule.updateMany({ where: { ...target, activeTo: null }, data: { activeTo: now } });
+    if (input.activeTo) {
+      if (input.activeTo.getTime() <= now.getTime()) throw new AppError("VALIDATION", "O fim da promoção precisa ser uma data futura.");
+      if (input.activeTo.getTime() - now.getTime() > MAX_PROMOTION_MS) throw new AppError("VALIDATION", "A promoção pode durar no máximo um ano.");
+    }
+    // Serializa mudanças do mesmo alvo: duas promoções simultâneas não agendam dois retornos.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`commission:${target.scope}:${target.organizationId ?? target.eventId ?? "default"}`}))`;
+    const current = await tx.commissionRule.findFirst({
+      where: { ...target, activeFrom: { lte: now }, OR: [{ activeTo: null }, { activeTo: { gt: now } }] },
+      orderBy: { activeFrom: "desc" },
+    });
+    const scheduled = await tx.commissionRule.findMany({ where: { ...target, activeFrom: { gt: now } }, orderBy: { activeFrom: "asc" } });
+    // A regra que volta depois da promoção: a agendada (se a vigente já era promoção) ou a vigente.
+    const restore = scheduled[0] ?? current;
+    if (input.activeTo && !restore && target.scope === "PLATFORM") {
+      throw new AppError("INVALID_STATE", "Crie primeiro a regra padrão da plataforma: ela volta a valer quando a promoção acabar.");
+    }
+    if (scheduled.length) await tx.commissionRule.deleteMany({ where: { id: { in: scheduled.map((r) => r.id) } } });
+    await tx.commissionRule.updateMany({
+      where: { ...target, activeFrom: { lte: now }, OR: [{ activeTo: null }, { activeTo: { gt: now } }] },
+      data: { activeTo: now },
+    });
     const version = await nextVersionNumber(tx, target);
     const suffix = target.eventId ?? target.organizationId ?? "default";
     const rule = await tx.commissionRule.create({
@@ -146,16 +179,39 @@ export async function setCommissionRule(db: Db, actor: Actor, input: NewRuleInpu
         fixedFeeRefundable: input.fixedFeeRefundable ?? true,
         policyVersion: `${input.scope.toLowerCase()}:${suffix}:v${version}`,
         activeFrom: now,
+        activeTo: input.activeTo ?? null,
         createdById: actor.id,
       },
     });
+    let restored: CommissionRule | null = null;
+    if (input.activeTo && restore) {
+      restored = await tx.commissionRule.create({
+        data: {
+          ...target,
+          percentBps: restore.percentBps,
+          fixedCentsPerTicket: restore.fixedCentsPerTicket,
+          bearer: restore.bearer,
+          processingFeeBearer: restore.processingFeeBearer,
+          refundCommissionOnRefund: restore.refundCommissionOnRefund,
+          fixedFeeRefundable: restore.fixedFeeRefundable,
+          policyVersion: `${input.scope.toLowerCase()}:${suffix}:v${version + 1}`,
+          activeFrom: input.activeTo,
+          createdById: actor.id,
+        },
+      });
+    }
     await audit(tx, {
       actorUserId: actor.id,
       organizationId: target.organizationId,
       action: "commission_rule.created",
       entityType: "CommissionRule",
       entityId: rule.id,
-      metadata: { ...input },
+      metadata: {
+        ...input,
+        activeTo: input.activeTo?.toISOString() ?? null,
+        ...(restored ? { restoredAt: restored.activeFrom.toISOString(), restoredVersion: restored.policyVersion } : {}),
+        ...(scheduled.length ? { replacedScheduled: scheduled.map((r) => r.policyVersion) } : {}),
+      },
     });
     return rule;
   });
@@ -208,7 +264,27 @@ export async function deleteCommissionRule(db: Db, actor: Actor, ruleId: string)
     const rule = await lockUnusedRule(tx, ruleId);
     const target = { scope: rule.scope, organizationId: rule.organizationId, eventId: rule.eventId };
     let reactivated: CommissionRule | null = null;
-    if (!rule.activeTo) {
+    const now = new Date();
+    if (rule.activeFrom > now) {
+      // Versão agendada (a que volta depois de uma promoção): sem ela a promoção acabaria sem regra.
+      const promotion = await tx.commissionRule.findFirst({ where: { ...target, activeTo: rule.activeFrom, NOT: { id: rule.id } } });
+      if (promotion && rule.scope === "PLATFORM") {
+        throw new AppError("INVALID_STATE", "Esta versão volta a valer quando a promoção acabar. Para mudar os valores, edite-a; para encerrar a promoção, crie uma nova versão.");
+      }
+      // Organização ou evento: acabada a promoção, vale a regra de plataforma.
+    } else if (rule.activeTo && rule.activeTo > now) {
+      // Promoção em curso: a versão anterior volta já, e a agendada para depois dela sai.
+      const next = await tx.commissionRule.findFirst({ where: { ...target, activeFrom: rule.activeTo, NOT: { id: rule.id } } });
+      if (next) await tx.commissionRule.delete({ where: { id: next.id } });
+      const previous = await tx.commissionRule.findFirst({ where: { ...target, activeTo: rule.activeFrom, NOT: { id: rule.id } }, orderBy: { activeFrom: "desc" } });
+      if (!previous && rule.scope === "PLATFORM") {
+        throw new AppError("INVALID_STATE", "A plataforma precisa de uma regra vigente. Crie outra versão antes de excluir esta.");
+      }
+      if (previous) reactivated = await tx.commissionRule.update({ where: { id: previous.id }, data: { activeTo: null } });
+    } else if (!rule.activeTo && rule.activeFrom.getTime() - rule.createdAt.getTime() > 1000) {
+      // Versão que voltou a valer no fim de uma promoção: reativar a anterior traria a promoção de volta.
+      if (rule.scope === "PLATFORM") throw new AppError("INVALID_STATE", "A plataforma precisa de uma regra vigente. Crie outra versão em vez de excluir esta.");
+    } else if (!rule.activeTo) {
       const previous = await tx.commissionRule.findFirst({ where: { ...target, activeTo: rule.activeFrom, NOT: { id: rule.id } }, orderBy: { activeFrom: "desc" } });
       if (!previous && rule.scope === "PLATFORM") {
         throw new AppError("INVALID_STATE", "A plataforma precisa de uma regra vigente. Crie outra versão antes de excluir esta.");
