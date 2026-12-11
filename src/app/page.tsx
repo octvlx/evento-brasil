@@ -20,6 +20,7 @@ import { CITY_COOKIE, CITY_SOURCE_COOKIE } from "@/lib/city-preference";
 import { UseLocationButton } from "@/components/site/use-location-button";
 import { jsonLdHtml, siteJsonLd } from "@/lib/structured-data";
 import { cn } from "@/lib/utils";
+import { PlatformPixel } from "@/features/tracking/platform-pixel";
 import { db } from "@/server/db";
 import { recommendedEvents } from "@/server/services/catalog";
 import { FEATURED_INITIAL, featuredList, featuredSlides } from "@/features/home/featured";
@@ -52,6 +53,7 @@ export default function HomePage() {
     <>
       {/* Nome e logo do site nos resultados do Google. */}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdHtml(siteJsonLd()) }} />
+      <PlatformPixel />
       {/* 1. Destaques logo abaixo do header, com uma introdução de uma linha. */}
       <section aria-labelledby="destaques-titulo" className="mx-auto max-w-7xl px-4 pt-6 sm:px-6 sm:pt-8">
         <div className="mb-4 flex flex-wrap items-end justify-between gap-x-4 gap-y-3">

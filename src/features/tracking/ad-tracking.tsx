@@ -13,10 +13,12 @@
 // - o Meta não faz configuração automática (`autoConfig` desligado: sem eventos automáticos
 //   de cliques e textos de botões nem leitura de metadados da página) e não registra sozinho
 //   as navegações seguintes do site (`disablePushState`).
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { CONSENT_COOKIE, CONSENT_MAX_AGE, hasAdTracking, type AdTrackingIds, type ConsentChoice } from "@/lib/ad-tracking";
+import { CONSENT_COOKIE, CONSENT_MAX_AGE, hasAdTracking, parseConsent, PLATFORM_CONSENT_ID, type AdTrackingIds, type ConsentChoice } from "@/lib/ad-tracking";
+
+export { parseConsent };
 
 export type AdStage =
   | { kind: "view"; eventId: string; valueCents: number | null }
@@ -41,19 +43,6 @@ const CHOICE_CODE: Record<ConsentChoice, string> = { aceito: "a", recusado: "r" 
 const ORG_ID = /^[A-Za-z0-9_-]{1,40}$/;
 /** Organizadores lembrados no cookie (os mais recentes); mantém o cookie pequeno. */
 export const MAX_CONSENT_ENTRIES = 30;
-
-/** Escolhas guardadas no cookie, na ordem em que foram feitas (a mais recente por último). */
-export function parseConsent(cookie: string): Map<string, ConsentChoice> {
-  const raw = cookie.split("; ").find((c) => c.startsWith(`${CONSENT_COOKIE}=`))?.slice(CONSENT_COOKIE.length + 1) ?? "";
-  const choices = new Map<string, ConsentChoice>();
-  for (const entry of raw.split(".")) {
-    const [id, code] = entry.split(":");
-    if (!id || !ORG_ID.test(id) || (code !== "a" && code !== "r")) continue;
-    choices.delete(id);
-    choices.set(id, code === "a" ? "aceito" : "recusado");
-  }
-  return choices;
-}
 
 /** Escolha do comprador para a medição de um organizador (null = ainda não escolheu). */
 export function readConsent(organizationId: string, cookie = typeof document === "undefined" ? "" : document.cookie): ConsentChoice | null {
@@ -87,11 +76,14 @@ const useConsent = (organizationId: string) =>
 /** Parâmetros de campanha do organizador: os únicos que os medidores podem ver na URL. */
 const CAMPAIGN_PARAM = /^utm_(source|medium|campaign|term|content)$/;
 
-/** URL que os medidores podem ver: origem, caminho e utm_*; sem outros parâmetros nem fragmento. */
-export function trackerSafeUrl(href: string): string {
+/**
+ * URL que os medidores podem ver: origem, caminho e utm_*; sem outros parâmetros nem fragmento.
+ * `extra`: outros parâmetros liberados (o Pixel da plataforma precisa do `fbclid` do anúncio).
+ */
+export function trackerSafeUrl(href: string, extra: readonly string[] = []): string {
   const url = new URL(href);
   const keep = new URLSearchParams();
-  for (const [key, value] of url.searchParams) if (CAMPAIGN_PARAM.test(key)) keep.append(key, value);
+  for (const [key, value] of url.searchParams) if (CAMPAIGN_PARAM.test(key) || extra.includes(key)) keep.append(key, value);
   const query = keep.toString();
   return `${url.origin}${url.pathname}${query ? `?${query}` : ""}`;
 }
@@ -101,8 +93,8 @@ export function trackerSafeUrl(href: string): string {
  * nativo é integrado ao roteador do Next). Nenhuma das páginas medidas lê a query no
  * navegador; a da volta do pagamento só a usa na renderização do servidor.
  */
-export function scrubLocationForTrackers(loc: Pick<Location, "href"> = location, hist: Pick<History, "replaceState"> = history) {
-  const safe = trackerSafeUrl(loc.href);
+export function scrubLocationForTrackers(loc: Pick<Location, "href"> = location, hist: Pick<History, "replaceState"> = history, extra: readonly string[] = []) {
+  const safe = trackerSafeUrl(loc.href, extra);
   if (safe !== loc.href) hist.replaceState(null, "", safe);
 }
 
@@ -170,20 +162,23 @@ export function fireStage(ids: AdTrackingIds, stage: AdStage, storage: Pick<Stor
     if (storage?.getItem(key)) return false;
     storage?.setItem(key, "1");
   }
-  const fbq = ids.metaPixelId ? window.fbq : undefined;
+  // trackSingle: o evento vai só para o pixel deste organizador, nunca para outro pixel já
+  // carregado na mesma aba (de outro organizador ou o da TICKET24).
+  const pixel = ids.metaPixelId;
+  const fbq = pixel && window.fbq ? (...args: unknown[]) => window.fbq!("trackSingle", pixel, ...args) : undefined;
   const gtag = ids.ga4MeasurementId || ids.googleAdsTag ? window.gtag : undefined;
   if (stage.kind === "view") {
-    fbq?.("track", "PageView");
-    fbq?.("track", "ViewContent", { ...base, content_ids: [stage.eventId], content_type: "product" });
+    fbq?.("PageView");
+    fbq?.("ViewContent", { ...base, content_ids: [stage.eventId], content_type: "product" });
     gtag?.("event", "view_item", { ...base, items });
   } else if (stage.kind === "checkout") {
-    fbq?.("track", "PageView");
-    fbq?.("track", "InitiateCheckout", { ...base, content_ids: [stage.eventId], content_type: "product" });
+    fbq?.("PageView");
+    fbq?.("InitiateCheckout", { ...base, content_ids: [stage.eventId], content_type: "product" });
     gtag?.("event", "begin_checkout", { ...base, items });
   } else {
-    fbq?.("track", "PageView");
+    fbq?.("PageView");
     // eventID: o Meta descarta repetições do mesmo pedido.
-    fbq?.("track", "Purchase", { ...base, content_ids: [stage.eventId], content_type: "product" }, { eventID: stage.orderId });
+    fbq?.("Purchase", { ...base, content_ids: [stage.eventId], content_type: "product" }, { eventID: stage.orderId });
     gtag?.("event", "purchase", { ...base, transaction_id: stage.publicCode, items });
     if (ids.googleAdsTag?.includes("/")) gtag?.("event", "conversion", { ...base, send_to: ids.googleAdsTag, transaction_id: stage.publicCode });
   }
@@ -210,27 +205,69 @@ export function AdTracking({ ids, stage, organizationId }: { ids: AdTrackingIds;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [consent, ids.metaPixelId, ids.ga4MeasurementId, ids.googleAdsTag, stage.kind, stage.eventId]);
   if (consent !== null || !hasAdTracking(ids)) return null;
-  const choose = (c: ConsentChoice) => writeConsent(organizationId, c);
+  return (
+    <ConsentBanner onChoose={(c) => writeConsent(organizationId, c)}>
+      O organizador deste evento usa ferramentas de medição de anúncios (Meta e Google), que gravam cookies no seu navegador. Elas não recebem seu nome,
+      e-mail ou CPF. A escolha vale só para os eventos deste organizador.
+    </ConsentBanner>
+  );
+}
+
+function ConsentBanner({ children, onChoose }: { children: ReactNode; onChoose: (c: ConsentChoice) => void }) {
   return (
     <div role="region" aria-label="Aviso de cookies" className="fixed inset-x-0 bottom-0 z-50 p-3 sm:p-4" data-testid="consent-banner">
       <div className="mx-auto flex max-w-3xl flex-col gap-3 rounded-2xl border border-border bg-card p-4 shadow-lg sm:flex-row sm:items-center">
         <p className="text-sm">
-          O organizador deste evento usa ferramentas de medição de anúncios (Meta e Google), que gravam cookies no seu navegador. Elas não recebem seu nome,
-          e-mail ou CPF. A escolha vale só para os eventos deste organizador.{" "}
+          {children}{" "}
           <Link href="/privacidade" className="font-semibold text-secondary underline">
             Saiba mais
           </Link>
         </p>
         <div className="flex shrink-0 gap-2">
-          <Button type="button" variant="outline" size="sm" onClick={() => choose("recusado")}>
+          <Button type="button" variant="outline" size="sm" onClick={() => onChoose("recusado")}>
             Recusar
           </Button>
-          <Button type="button" size="sm" onClick={() => choose("aceito")}>
+          <Button type="button" size="sm" onClick={() => onChoose("aceito")}>
             Aceitar
           </Button>
         </div>
       </div>
     </div>
+  );
+}
+
+/** Pixel da TICKET24 carregado nesta aba (com o aceite), para os eventos da própria página. */
+let platformPixel: string | null = null;
+
+/**
+ * Evento do Meta Pixel da TICKET24 (ex.: "Lead" no formulário de contato). Sem o pixel
+ * carregado com o aceite, não faz nada. Vai só para o pixel da plataforma (trackSingle).
+ */
+export function trackPlatformEvent(name: "Lead" | "ViewContent") {
+  if (platformPixel && window.fbq) window.fbq("trackSingle", platformPixel, name);
+}
+
+/**
+ * Meta Pixel da própria TICKET24 nas páginas de divulgação (home e Publique seu evento), para
+ * medir as campanhas dela. Mesmo cuidado dos pixels de organizador: só carrega com o aceite,
+ * sem configuração automática, e a URL fica só com utm_* e o `fbclid` do anúncio (que o Meta
+ * usa para ligar a visita ao clique; o cadastro é contado depois pelo servidor).
+ */
+export function PlatformAdTracking({ pixelId }: { pixelId: string }) {
+  const consent = useConsent(PLATFORM_CONSENT_ID);
+  useEffect(() => {
+    if (consent !== "aceito") return;
+    scrubLocationForTrackers(location, history, ["fbclid"]);
+    loadTrackers({ metaPixelId: pixelId, ga4MeasurementId: null, googleAdsTag: null });
+    platformPixel = pixelId;
+    window.fbq?.("trackSingle", pixelId, "PageView");
+  }, [consent, pixelId]);
+  if (consent !== null) return null;
+  return (
+    <ConsentBanner onChoose={(c) => writeConsent(PLATFORM_CONSENT_ID, c)}>
+      A TICKET24 usa o Meta Pixel (Facebook e Instagram) nesta página para medir os próprios anúncios. Ele grava cookies no seu navegador e não recebe seu
+      nome, e-mail ou CPF.
+    </ConsentBanner>
   );
 }
 

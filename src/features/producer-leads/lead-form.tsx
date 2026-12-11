@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState } from "react";
+import { useActionState, useEffect } from "react";
 import { CheckCircle2, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Alert, Input, Label, Select, Textarea } from "@/components/ui/primitives";
+import { trackPlatformEvent } from "@/features/tracking/ad-tracking";
 import { submitProducerLeadAction } from "./actions";
 
 // Mesmas opções do servidor (producer-leads.ts); o servidor revalida.
@@ -26,6 +27,11 @@ const VOLUMES: [string, string][] = [
 /** "Quero vender ingressos aqui": contato comercial com consentimento explícito. */
 export function ProducerLeadForm() {
   const [state, action, pending] = useActionState(submitProducerLeadAction, undefined);
+  const sent = !!state?.ok;
+  // Contato enviado = "Lead" no Pixel da TICKET24 (só se ele foi aceito e carregado).
+  useEffect(() => {
+    if (sent) trackPlatformEvent("Lead");
+  }, [sent]);
 
   if (state?.ok) {
     return (
