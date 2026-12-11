@@ -3,6 +3,7 @@
 import { readOrganizerOrigin } from "@/features/producer-leads/origin";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { refresh } from "next/cache";
 import type { OrgRole } from "@/generated/prisma/client";
 import type { CouponInput, EventInput, OrganizerApplicationInput, TicketTypeInput, TrackingLinkInput } from "@/features/schemas";
@@ -24,6 +25,7 @@ import { createTrackingLink, setTrackingLinkArchived } from "@/server/services/t
 import { setEventAdTracking } from "@/server/services/ad-tracking";
 import type { AdTrackingInput } from "@/lib/ad-tracking-schema";
 import { recordAcceptance } from "@/server/services/terms";
+import { platformPixelAccepted, sendMetaServerEvent } from "@/server/services/meta-conversions";
 import { createEvent, deleteTicketType, duplicateEvent, submitEventForPublication, unpublishEvent, updateEvent, upsertTicketType } from "@/server/services/events";
 import { extendEventChangeWindow } from "@/server/services/event-changes";
 import { disableSeating, organizerSeatGrid, setSeatGrid, type SeatGridInput } from "@/server/services/seats";
@@ -70,6 +72,28 @@ async function recordOrganizerTerms(userId: string, organizationId: string) {
   await recordAcceptance(db, userId, ["ORGANIZER"], { context: "ORGANIZER_SIGNUP", organizationId, ip, userAgent: h.get("user-agent") });
 }
 
+/**
+ * Cadastro de organizador para o Meta Pixel da TICKET24 (Conversions API), só com o aceite
+ * do Pixel neste navegador. Envia depois da resposta: o cadastro nunca espera o Meta.
+ */
+async function reportOrganizerSignupToMeta(organizationId: string) {
+  const { META_PIXEL_ID: pixelId, META_CAPI_ACCESS_TOKEN: accessToken, APP_URL } = env();
+  if (!pixelId || !accessToken) return;
+  const h = await headers();
+  if (!platformPixelAccepted(h.get("cookie") ?? "")) return;
+  const jar = await cookies();
+  const event = {
+    eventName: "CompleteRegistration" as const,
+    eventId: `org-${organizationId}`,
+    eventSourceUrl: new URL("/organizador/cadastro", APP_URL).toString(),
+    ip: await clientIp(h),
+    userAgent: h.get("user-agent"),
+    fbp: jar.get("_fbp")?.value,
+    fbc: jar.get("_fbc")?.value,
+  };
+  after(() => sendMetaServerEvent({ pixelId, accessToken }, event));
+}
+
 /** Cria uma NOVA organização (primeira ou adicional) e a torna ativa. */
 export async function createOrganizationAction(input: OrganizerApplicationInput): Promise<ActionResult<{ id: string }>> {
   const user = await requireUser("/organizador/organizacoes/nova");
@@ -78,6 +102,7 @@ export async function createOrganizationAction(input: OrganizerApplicationInput)
     const org = await submitOrganizerApplication(db, user, input, await readOrganizerOrigin());
     await recordOrganizerTerms(user.id, org.id);
     await setActiveOrg(org.id);
+    await reportOrganizerSignupToMeta(org.id);
     return { id: org.id };
   });
 }

@@ -84,6 +84,11 @@ const schema = z.object({
   // QR rotativo (TOTP) no passe do Google Wallet: só depois que o Google aprovar o recurso
   // para o emissor (docs/wallet.md). Desligado: o passe é comprovante, sem QR.
   GOOGLE_WALLET_ROTATING_QR: bool,
+  // Meta Pixel da própria TICKET24 (campanhas da plataforma, docs/meta-pixel.md): o ID é
+  // público (vai para a página); o token da Conversions API é segredo, só no servidor.
+  // Vazio = desligado. Mudar o ID exige novo deploy (a home e a Publique seu evento são pré-renderizadas).
+  META_PIXEL_ID: z.union([z.literal(""), z.string().regex(/^[0-9]{10,20}$/)]).optional(),
+  META_CAPI_ACCESS_TOKEN: z.string().optional(),
 });
 
 export type Env = z.infer<typeof schema>;

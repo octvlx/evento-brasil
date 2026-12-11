@@ -9,7 +9,7 @@ export const PRIVACY_POLICY: LegalDocument = {
   title: "Política de privacidade",
   version: "1.1",
   path: "/privacidade",
-  updatedAt: "2026-12-04",
+  updatedAt: "2026-12-11",
   sections: [
     {
       title: "1. Quem trata seus dados",
@@ -50,6 +50,7 @@ export const PRIVACY_POLICY: LegalDocument = {
             "Saber qual divulgação trouxe cada venda e cada cadastro de organizador, pelos códigos de campanha (utm_*) e links de divulgação guardados no pedido ou no cadastro: legítimo interesse (art. 7º, IX).",
             "Mostrar eventos perto de você a partir da localização aproximada: consentimento (art. 7º, I), dado pela permissão do navegador. Você pode negar ou retirar a permissão a qualquer momento nas configurações do navegador e escolher a cidade na busca.",
             "Permitir que o organizador meça os anúncios do evento dele (Meta e Google), nas páginas do evento, do pagamento e do pedido: consentimento (art. 7º, I), pedido no aviso de cookies. Você pode recusar ou mudar a escolha em \"Preferências de cookies\", no rodapé do site.",
+            "Medir os anúncios da própria TICKET24 no Meta (Facebook e Instagram), na página inicial e na página Publique seu evento, incluindo os contatos e os cadastros de organizador que vieram desses anúncios: consentimento (art. 7º, I), pedido no aviso de cookies dessas páginas. Você pode recusar ou mudar a escolha em \"Preferências de cookies\", no rodapé do site.",
           ],
         },
         "Não vendemos seus dados.",
@@ -64,6 +65,7 @@ export const PRIVACY_POLICY: LegalDocument = {
             "Mercado Pago: dados do pedido necessários ao pagamento e ao reembolso. O Mercado Pago trata os dados de pagamento sob a política de privacidade dele.",
             "Google: quando você escolhe entrar com Google, e Apple ou Google, quando você adiciona o ingresso à carteira digital.",
             "Meta (Facebook e Instagram) e Google (Analytics e Ads), só se você aceitar os cookies de medição num evento cujo organizador os configurou: recebem os cookies e identificadores do navegador deles, o endereço da página visitada (sem os dados do pagamento: o site tira da barra de endereços tudo o que não é código de campanha antes de carregar essas ferramentas), o evento, o valor e o código do pedido. Não enviamos seu nome, e-mail, telefone ou CPF, e desligamos a coleta automática do Meta (cliques e textos da página). Meta e Google tratam esses dados sob as políticas de privacidade deles, e o organizador vê os resultados nas contas de anúncio dele.",
+            "Meta (Facebook e Instagram), só se você aceitar o aviso de cookies da TICKET24 na página inicial ou na Publique seu evento: recebe os cookies e identificadores do navegador dela, o endereço da página (só com os códigos de campanha e o código do clique no anúncio) e, quando você envia o formulário de contato ou cadastra uma organização, o aviso de que isso aconteceu. No cadastro de organização, o aviso sai do nosso servidor, com o endereço IP e o tipo de navegador. Não enviamos seu nome, e-mail, telefone, CPF ou CNPJ, e desligamos a coleta automática do Meta. O Meta trata esses dados sob a política de privacidade dele.",
             "ViaCEP: somente o CEP digitado, para sugerir o endereço.",
             "Fornecedores de infraestrutura: hospedagem do site, banco de dados, armazenamento de arquivos e envio de e-mails, que tratam os dados por nossa conta e sob nossas instruções.",
             "Autoridades: quando a lei ou uma ordem judicial exigir.",
@@ -110,6 +112,7 @@ export const PRIVACY_POLICY: LegalDocument = {
         "Usamos cookies essenciais: o de sessão, que mantém você conectado, e os de preferência, como a cidade escolhida na busca ou encontrada pela sua localização (guardados por até 1 ano). Sem eles o site não funciona corretamente, por isso não pedimos consentimento para eles.",
         "Cookies de origem de campanha: quando você chega por um link de divulgação ou com códigos de campanha (utm_*), guardamos esses códigos num cookie nosso, sem nome, e-mail ou outro dado pessoal. Nas páginas de evento ele vale por 7 dias, e o pedido feito nesse prazo registra a divulgação que levou à compra, que o organizador vê no relatório de vendas. Na página Publique seu evento ele vale por 30 dias, e o contato ou o cadastro de organização feito nesse prazo registra o anúncio de origem, visto só pela equipe da TICKET24. Esses cookies não servem para anúncios, não vão para terceiros e podem ser apagados nas configurações do navegador.",
         "Cookies de medição de anúncios: quando o organizador de um evento configura o Meta Pixel, o Google Analytics ou o Google Ads, as páginas desse evento mostram um aviso. Esses cookies só são gravados se você clicar em \"Aceitar\"; se recusar, nada é carregado. A escolha é feita para cada organizador (aceitar num evento não libera a medição dos eventos de outro organizador), vale por 6 meses e pode ser mudada a qualquer momento em \"Preferências de cookies\", no rodapé, que apaga as escolhas de todos. Os cookies já gravados podem ser apagados nas configurações do navegador.",
+        "Cookies de medição da TICKET24: a página inicial e a Publique seu evento mostram um aviso sobre o Meta Pixel da própria TICKET24, usado para medir os nossos anúncios. Ele só é carregado se você clicar em \"Aceitar\"; se recusar, nada é carregado e o cadastro de organização também não é informado ao Meta. A escolha vale por 6 meses e pode ser mudada em \"Preferências de cookies\", no rodapé.",
         "Para medir audiência e desempenho usamos o Vercel Web Analytics e o Speed Insights, que não usam cookies nem identificam você. Antes de sair do seu navegador, o endereço da página é limpo: códigos de pedido, ingresso, convite e transferência, tokens e outros parâmetros são removidos, e só ficam os de campanha (utm_*). Os números são vistos apenas de forma agregada.",
       ],
     },

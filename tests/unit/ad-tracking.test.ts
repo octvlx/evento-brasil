@@ -72,10 +72,10 @@ describe("eventos disparados", () => {
 
   it("visita e início da compra com valor em reais e o id do evento", () => {
     fireStage(ids, { kind: "view", eventId: "ev1", valueCents: 4000 }, null);
-    expect(fbq).toHaveBeenCalledWith("track", "ViewContent", { currency: "BRL", value: 40, content_ids: ["ev1"], content_type: "product" });
+    expect(fbq).toHaveBeenCalledWith("trackSingle", "123456789012345", "ViewContent", { currency: "BRL", value: 40, content_ids: ["ev1"], content_type: "product" });
     expect(gtag).toHaveBeenCalledWith("event", "view_item", { currency: "BRL", value: 40, items: [{ item_id: "ev1" }] });
     fireStage(ids, { kind: "checkout", eventId: "ev1", valueCents: 8560 }, null);
-    expect(fbq).toHaveBeenCalledWith("track", "InitiateCheckout", expect.objectContaining({ value: 85.6 }));
+    expect(fbq).toHaveBeenCalledWith("trackSingle", "123456789012345", "InitiateCheckout", expect.objectContaining({ value: 85.6 }));
     expect(gtag).toHaveBeenCalledWith("event", "begin_checkout", expect.objectContaining({ value: 85.6 }));
   });
 
@@ -84,7 +84,7 @@ describe("eventos disparados", () => {
     const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
     const stage = { kind: "purchase" as const, eventId: "ev1", orderId: "ord1", publicCode: "EB-ABC123", valueCents: 12000 };
     expect(fireStage(ids, stage, storage)).toBe(true);
-    expect(fbq).toHaveBeenCalledWith("track", "Purchase", { currency: "BRL", value: 120, content_ids: ["ev1"], content_type: "product" }, { eventID: "ord1" });
+    expect(fbq).toHaveBeenCalledWith("trackSingle", "123456789012345", "Purchase", { currency: "BRL", value: 120, content_ids: ["ev1"], content_type: "product" }, { eventID: "ord1" });
     expect(gtag).toHaveBeenCalledWith("event", "purchase", { currency: "BRL", value: 120, transaction_id: "EB-ABC123", items: [{ item_id: "ev1" }] });
     expect(gtag).toHaveBeenCalledWith("event", "conversion", { currency: "BRL", value: 120, send_to: "AW-123456789/Rotulo1", transaction_id: "EB-ABC123" });
     const calls = fbq.mock.calls.length + gtag.mock.calls.length;
@@ -98,6 +98,12 @@ describe("eventos disparados", () => {
     expect(fbq).not.toHaveBeenCalled();
     expect(gtag.mock.calls.map((c) => c[1])).toEqual(["purchase"]);
   });
+
+  it("Meta: cada evento vai só para o pixel do organizador (nunca para outro pixel carregado na aba)", () => {
+    fireStage(ids, { kind: "view", eventId: "ev1", valueCents: null }, null);
+    expect(fbq.mock.calls.length).toBeGreaterThan(0);
+    for (const call of fbq.mock.calls) expect(call.slice(0, 2)).toEqual(["trackSingle", "123456789012345"]);
+  });
 });
 
 describe("o que os medidores veem da página", () => {
@@ -109,6 +115,11 @@ describe("o que os medidores veem da página", () => {
       "https://ticket24.com.br/eventos/show?utm_source=ig&utm_campaign=verao",
     );
     expect(trackerSafeUrl("https://ticket24.com.br/checkout/ord1")).toBe("https://ticket24.com.br/checkout/ord1");
+    // Pixel da plataforma: o fbclid do anúncio fica; o resto continua saindo.
+    expect(trackerSafeUrl("https://ticket24.com.br/publique-seu-evento?fbclid=AbC_1&ref=x&utm_source=instagram", ["fbclid"])).toBe(
+      "https://ticket24.com.br/publique-seu-evento?fbclid=AbC_1&utm_source=instagram",
+    );
+    expect(trackerSafeUrl("https://ticket24.com.br/eventos/show?fbclid=AbC_1")).toBe("https://ticket24.com.br/eventos/show");
   });
 
   it("troca a URL no histórico só quando há algo a tirar", () => {
