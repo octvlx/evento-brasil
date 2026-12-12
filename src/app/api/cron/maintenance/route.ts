@@ -27,6 +27,7 @@ import { reconcilePayments, runFinancialInvariantsIfDue } from "@/server/service
 import { raiseSecurityAlerts, securityAlerts } from "@/server/services/security-alerts";
 import { runRetentionPurgeIfDue } from "@/server/services/retention-purge";
 import { enqueueEventReminders } from "@/server/services/event-reminders";
+import { sendCheckoutReminders } from "@/server/services/checkout-reminders";
 import { expireTicketTransfers } from "@/server/services/transfers";
 import { runExternalSyncIfDue } from "@/server/services/external-events";
 import { syncWalletPasses } from "@/server/tickets/wallet/passes";
@@ -78,6 +79,8 @@ export async function POST(req: Request) {
   });
   // Lembrete por e-mail a quem tem ingresso, até 24 h antes do início (antes do envio).
   const reminders = await step("enqueueEventReminders", () => enqueueEventReminders(db));
+  // Antes do disparo da fila: o lembrete de compra sai nesta mesma passada.
+  const checkoutReminders = await step("sendCheckoutReminders", () => sendCheckoutReminders(db));
   const emailDelivery = await step("dispatchEmailOutbox", () => dispatchEmailOutbox(db));
   const retention = await step("runRetentionPurgeIfDue", () => runRetentionPurgeIfDue(db));
   // Eventos externos: coleta limitada das fontes ativas, no máximo a cada 6 h por fonte.
@@ -91,6 +94,7 @@ export async function POST(req: Request) {
       expiredTransfers,
       walletPasses,
       reminders,
+      checkoutReminders,
       reconciliation: reconciliation && { ...reconciliation, errors: reconciliation.errors.length },
       retention,
       externalSync,
