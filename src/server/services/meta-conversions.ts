@@ -56,7 +56,7 @@ export function buildMetaEventPayload(event: MetaServerEvent, now: Date = new Da
  * sem o token. Devolve se o Meta aceitou.
  */
 export async function sendMetaServerEvent(
-  config: { pixelId: string; accessToken: string },
+  config: { pixelId: string; accessToken: string; testEventCode?: string },
   event: MetaServerEvent,
   fetchImpl: typeof fetch = fetch,
 ): Promise<boolean> {
@@ -66,10 +66,17 @@ export async function sendMetaServerEvent(
     const res = await fetchImpl(`https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(config.pixelId)}/events`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ...payload, access_token: config.accessToken }),
+      body: JSON.stringify({ ...payload, ...(config.testEventCode ? { test_event_code: config.testEventCode } : {}), access_token: config.accessToken }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    if (!res.ok) console.warn(`[meta-capi] ${event.eventName} recusado pelo Meta: HTTP ${res.status}`);
+    if (!res.ok) {
+      // A mensagem de erro do Meta (ex.: token inválido) ajuda a diagnosticar; não traz o token.
+      const reason = await res
+        .json()
+        .then((b: { error?: { message?: unknown } }) => (typeof b?.error?.message === "string" ? b.error.message.slice(0, 200) : ""))
+        .catch(() => "");
+      console.warn(`[meta-capi] ${event.eventName} recusado pelo Meta: HTTP ${res.status}${reason ? ` (${reason})` : ""}`);
+    } else if (config.testEventCode) console.info(`[meta-capi] ${event.eventName} enviado com código de teste`);
     return res.ok;
   } catch (err) {
     console.warn(`[meta-capi] ${event.eventName} não enviado: ${err instanceof Error ? err.name : "erro"}`);

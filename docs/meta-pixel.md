@@ -32,3 +32,13 @@ O cadastro sai do servidor porque `/organizador/*` usa a CSP restrita, sem scrip
 7. Na campanha, escolha o objetivo Cadastros, com o evento de conversão `CompleteRegistration`. Ou use Leads, com o evento `Lead`.
 
 Sem as variáveis, nada aparece: nem o aviso, nem o Pixel.
+
+## Testar o cadastro em "Testar eventos"
+
+A aba "Testar eventos" só mostra eventos do servidor que levam o código de teste. Sem ele, o `CompleteRegistration` aparece apenas em Visão geral, com atraso de 20 a 30 minutos.
+
+1. Em "Testar eventos", copie o código da seção da Conversions API (algo como `TEST12345`).
+2. Na Vercel (Production), crie `META_CAPI_TEST_EVENT_CODE` com esse código e faça Redeploy.
+3. No mesmo navegador, aceite o aviso em `/publique-seu-evento` e cadastre uma organização de teste. Depois, recuse-a no `/admin`.
+4. O `CompleteRegistration` aparece na aba em poucos segundos.
+5. **Apague a variável e faça Redeploy.** Com o código ligado, o Meta trata os cadastros como teste, e eles não contam para as campanhas.

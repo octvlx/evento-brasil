@@ -77,7 +77,7 @@ async function recordOrganizerTerms(userId: string, organizationId: string) {
  * do Pixel neste navegador. Envia depois da resposta: o cadastro nunca espera o Meta.
  */
 async function reportOrganizerSignupToMeta(organizationId: string) {
-  const { META_PIXEL_ID: pixelId, META_CAPI_ACCESS_TOKEN: accessToken, APP_URL } = env();
+  const { META_PIXEL_ID: pixelId, META_CAPI_ACCESS_TOKEN: accessToken, META_CAPI_TEST_EVENT_CODE: testEventCode, APP_URL } = env();
   if (!pixelId || !accessToken) return;
   const h = await headers();
   if (!platformPixelAccepted(h.get("cookie") ?? "")) return;
@@ -91,7 +91,7 @@ async function reportOrganizerSignupToMeta(organizationId: string) {
     fbp: jar.get("_fbp")?.value,
     fbc: jar.get("_fbc")?.value,
   };
-  after(() => sendMetaServerEvent({ pixelId, accessToken }, event));
+  after(() => sendMetaServerEvent({ pixelId, accessToken, testEventCode: testEventCode || undefined }, event));
 }
 
 /** Cria uma NOVA organização (primeira ou adicional) e a torna ativa. */

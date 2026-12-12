@@ -89,6 +89,9 @@ const schema = z.object({
   // Vazio = desligado. Mudar o ID exige novo deploy (a home e a Publique seu evento são pré-renderizadas).
   META_PIXEL_ID: z.union([z.literal(""), z.string().regex(/^[0-9]{10,20}$/)]).optional(),
   META_CAPI_ACCESS_TOKEN: z.string().optional(),
+  // Código da aba "Testar eventos" do Gerenciador de Eventos (ex.: TEST12345). Com ele, os
+  // eventos do servidor aparecem nessa aba. Só durante o teste: apagar depois.
+  META_CAPI_TEST_EVENT_CODE: z.union([z.literal(""), z.string().regex(/^TEST[A-Za-z0-9]{1,30}$/)]).optional(),
 });
 
 export type Env = z.infer<typeof schema>;
