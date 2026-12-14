@@ -27,8 +27,13 @@ describe("documentos legais", () => {
   });
 
   it("aponta os campos da empresa ainda não preenchidos", () => {
-    expect(pendingPlaceholders(BUYER_TERMS)).toContain("[A PREENCHER: razão social]");
+    expect(pendingPlaceholders({ ...BUYER_TERMS, sections: [{ title: "x", blocks: ["Foro de [A PREENCHER: comarca do foro]."] }] })).toEqual(["[A PREENCHER: comarca do foro]"]);
     expect(pendingPlaceholders({ ...BUYER_TERMS, sections: [{ title: "x", blocks: ["texto final"] }] })).toEqual([]);
+  });
+
+  it("razão social, CNPJ e endereço da sede já estão definidos", () => {
+    for (const field of ["razão social", "CNPJ", "endereço completo da sede"]) expect(pendingPlaceholders(BUYER_TERMS)).not.toContain(`[A PREENCHER: ${field}]`);
+    expect(JSON.stringify(BUYER_TERMS.sections)).toContain("TICKET24 LTDA, inscrita no CNPJ sob o nº 70.615.269/0001-68");
   });
 
   it("o e-mail de atendimento já está definido", () => {

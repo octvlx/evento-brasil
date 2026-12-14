@@ -5,9 +5,9 @@
 export const PLACEHOLDER_MARK = "[A PREENCHER";
 
 export const COMPANY = {
-  legalName: "[A PREENCHER: razão social]",
-  cnpj: "[A PREENCHER: CNPJ]",
-  address: "[A PREENCHER: endereço completo da sede]",
+  legalName: "TICKET24 LTDA",
+  cnpj: "70.615.269/0001-68",
+  address: "Manoelina Pontes Castaldi, 3506, Franca/SP, CEP 14412-438",
   /** Também publicado na Central de ajuda (/ajuda#contato). */
   supportEmail: "suporte@ticket24.com.br",
   dpoName: "[A PREENCHER: nome do encarregado de dados]",
