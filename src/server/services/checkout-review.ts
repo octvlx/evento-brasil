@@ -102,6 +102,23 @@ export async function checkHalfPriceSelection(client: Db | Tx, eventId: string, 
 }
 
 /** Read-only, safe for server rendering/prefetch. Preparing inventory is a separate POST action. */
+/**
+ * Liga ou desliga o lembrete por e-mail desta compra (consentimento da pessoa, na revisão).
+ * O carrinho passa a ser da conta, como na conferência, para o lembrete ter destinatário.
+ */
+export async function setCheckoutReminderConsent(db: Db, actor: Actor, draftId: string, consent: boolean, token?: string, now = new Date()) {
+  return db.$transaction(async (tx) => {
+    const draft = await lockDraft(tx, draftId, actor, token);
+    const updated = await tx.checkoutDraft.update({
+      where: { id: draft.id },
+      // Religar depois do envio não manda outro: reminderSentAt continua gravado.
+      data: { userId: draft.userId ?? actor.id, reminderConsentAt: consent ? (draft.reminderConsentAt ?? now) : null },
+      select: { reminderConsentAt: true },
+    });
+    return { consent: updated.reminderConsentAt !== null };
+  }, TX_OPTIONS);
+}
+
 export async function getCheckoutReview(db: Db, actor: Actor, draftId: string, token?: string) {
   const draft = checkAccess(await db.checkoutDraft.findUnique({ where: { id: draftId } }), actor, token);
   const [event, order, ready] = await Promise.all([
@@ -110,7 +127,7 @@ export async function getCheckoutReview(db: Db, actor: Actor, draftId: string, t
     checkoutReadiness(db, actor.id),
   ]);
   const halfPrice = order?.status === "PAID" ? null : await checkHalfPriceSelection(db, draft.eventId, actor.id, createOrderSchema.parse(draft.selection).items, new Date());
-  return { halfPrice, draft: { id: draft.id, selection: draft.selection, expiresAt: draft.expiresAt, confirmedAt: draft.confirmedAt, revision: draft.revision, orderId: draft.orderId }, event, order, readiness: ready.readiness, reviewHash: draft.reviewHash };
+  return { halfPrice, draft: { id: draft.id, selection: draft.selection, expiresAt: draft.expiresAt, confirmedAt: draft.confirmedAt, revision: draft.revision, orderId: draft.orderId, reminderConsent: draft.reminderConsentAt !== null }, event, order, readiness: ready.readiness, reviewHash: draft.reviewHash };
 }
 
 function revisionKey(draft: CheckoutDraft) {
