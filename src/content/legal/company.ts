@@ -5,15 +5,15 @@
 export const PLACEHOLDER_MARK = "[A PREENCHER";
 
 export const COMPANY = {
-  legalName: "[A PREENCHER: razão social]",
-  cnpj: "[A PREENCHER: CNPJ]",
-  address: "[A PREENCHER: endereço completo da sede]",
+  legalName: "TICKET24 LTDA",
+  cnpj: "70.615.269/0001-68",
+  address: "Rua Manoelina Pontes Castaldi, 3506, Residencial Irineu Zanetti, Franca/SP, CEP 14412-438",
   /** Também publicado na Central de ajuda (/ajuda#contato). */
   supportEmail: "suporte@ticket24.com.br",
-  dpoName: "[A PREENCHER: nome do encarregado de dados]",
-  dpoEmail: "[A PREENCHER: e-mail do encarregado de dados]",
+  dpoName: "Octavio Augusto Vanini Lomonaco",
+  dpoEmail: "contato@ticket24.com.br",
   /** Foro do contrato com organizadores (relação entre empresas). */
-  organizerVenue: "[A PREENCHER: comarca do foro]",
+  organizerVenue: "Franca/SP",
 } as const;
 
 /** "TICKET24, operada por <razão social>, CNPJ <cnpj>, com sede em <endereço>". */
