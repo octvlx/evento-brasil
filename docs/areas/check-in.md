@@ -173,7 +173,7 @@ Um site não consegue bloquear print nem captura de tela; em vez disso, o print 
   - assinatura certa fora do prazo → INVALID "QR EXPIRADO (print ou foto)";
   - assinatura de versão anterior → "QR SUBSTITUÍDO".
 - **Portaria offline:** confere com a chave pública da lista e o relógio do aparelho. Na sincronização, o servidor confere o passo contra `scannedAt`.
-- **QR fixo (EB1):** PDF, carteira e prints antigos. Recusado por padrão com "QR FIXO … não vale". Na transição, `QR_STATIC_ACCEPTED=true` volta a aceitá-lo, online e na lista offline (`staticAccepted`).
+- **QR fixo (EB1):** PDF, carteira e prints antigos. Recusado com "QR FIXO … não vale" nos eventos de QR dinâmico (padrão). Vale nos eventos em que o organizador escolheu "PDF com QR fixo" (`Event.qrMode = STATIC`, `eventAcceptsStaticQr`), online e na lista offline (`staticAccepted` por evento).
 - **PDF, Apple Wallet e Google Wallet:** viram comprovantes, sem código de barras, com a explicação. O e-mail de entrega também explica.
 - **Limites:**
   - um print vale por até ~90 s (tolerância);
@@ -181,6 +181,18 @@ Um site não consegue bloquear print nem captura de tela; em vez disso, o print 
   - um aparelho offline com hora errada pode recusar QRs válidos ou aceitar um print recente.
 
 **Decisão (22/11/2026): só o QR dinâmico vale.** Não há transição: PDF, carteira e print nunca entram.
+
+**Revisão (21/12/2026): modo do QR por evento.** O organizador escolhe, ao criar ou editar o evento (etapa 5 do assistente):
+- `DYNAMIC` (padrão): como acima.
+- `STATIC`: o PDF leva o QR EB1 de uso único ("INGRESSO — VALE NA ENTRADA"); a página do ingresso avisa; o QR dinâmico continua valendo. Com vendas ou reservas, o evento pode ir de `DYNAMIC` para `STATIC`, mas não voltar (`qrModeChangeError` em `src/lib/qr-mode.ts`), porque PDFs impressos deixariam de valer. Mudanças auditadas em `entryPolicy`.
+- `QR_STATIC_ACCEPTED` (global) continua `false` em produção; o modo é por evento.
+
+**Entrada sem QR** (`searchManualCheckin`, `manualCheckIn` em `checkin.ts`; painel `features/checkin/manual-checkin.tsx`):
+- Para quem está sem celular ou sem bateria. Só online (a lista offline não tem nomes).
+- Dono, administradores e gerentes do evento sempre podem; a equipe de portaria só com `Event.manualCheckinByStaff`.
+- Busca por nome, e-mail ou código (mín. 3 caracteres, até 10 resultados, só do evento, e-mail parcialmente oculto); limites de 30 buscas e 20 entradas por minuto por operador.
+- Exige "Conferi o documento" e um motivo (`ManualCheckinReason`). Mesmas travas e transição atômica `VALID → CHECKED_IN` da leitura do QR: QR e entrada manual simultâneos dão uma só entrada.
+- Registro em `TicketCheckin` com `method = MANUAL` e `manualReason` (CHECK no banco: motivo só e sempre na entrada manual) e auditoria `checkin.manual_admitted`. Histórico: filtro "Entrada sem QR" (`origem=manual`) e colunas "Entrada" e "Motivo (sem QR)" no CSV.
 - **Bloqueio no deploy:** `npm run deploy:check` falha se `QR_STATIC_ACCEPTED=true`.
 - **Aviso aos titulares** de ingressos emitidos antes da mudança (`services/qr-notice.ts`):
   - `npm run email:aviso-qr` simula (só conta);

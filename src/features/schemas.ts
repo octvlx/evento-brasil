@@ -160,6 +160,12 @@ export const transferPolicyFields = {
   transferAllowReturn: z.boolean().default(false),
 };
 
+/** Entrada no evento: modo do QR e entrada sem QR pela equipe de portaria. */
+export const entryPolicyFields = {
+  qrMode: z.enum(["DYNAMIC", "STATIC"], { message: "Escolha o modo do QR de entrada" }).default("DYNAMIC"),
+  manualCheckinByStaff: z.boolean().default(false),
+};
+
 export function validateTransferPolicySettings(v: { transferAllowReturn: boolean; transferMaxTransfers: number }, ctx: z.RefinementCtx) {
   if (v.transferAllowReturn && v.transferMaxTransfers < 2)
     ctx.addIssue({ code: "custom", path: ["transferMaxTransfers"], message: "Para permitir devolução ao titular anterior, permita ao menos 2 transferências." });
@@ -210,6 +216,7 @@ export const eventInputSchema = z
     // Só exigido (no servidor) em alteração relevante de evento publicado com vendas (R8).
     changeReason: optionalText(2000),
     ...transferPolicyFields,
+    ...entryPolicyFields,
     refundPolicy: trimmed(10, 4000, "Descreva a política de reembolso"),
     refundWindowDays: z.coerce
       .number({ message: "Informe os dias após a compra" })

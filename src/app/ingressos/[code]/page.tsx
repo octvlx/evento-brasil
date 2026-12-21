@@ -130,7 +130,7 @@ async function TicketContent({ params }: { params: Promise<{ code: string }> }) 
           {t.status !== "REVOKED" && (
             <div className="mt-5 flex flex-wrap justify-center gap-2 print:hidden">
               <a href={`/api/tickets/${t.code}/pdf`} target="_blank" rel="noopener" className={buttonVariants({ variant: "outline" })}>
-                <Download aria-hidden /> Comprovante (PDF)
+                <Download aria-hidden /> {t.event.qrMode === "STATIC" ? "Ingresso em PDF" : "Comprovante (PDF)"}
               </a>
               <PrintButton />
               {canTransfer && (
@@ -150,10 +150,17 @@ async function TicketContent({ params }: { params: Promise<{ code: string }> }) 
               )}
             </div>
           )}
-          <p className="mt-4 text-xs text-muted-foreground">
-            A entrada é pelo QR desta tela, que muda a cada 30 segundos{wallet.googleRotating ? " (ou pelo QR do Google Wallet, que também muda)" : ""}: print, foto, PDF
-            {wallet.googleRotating ? " e Apple Wallet" : " e carteiras"} não valem na portaria. Deixe o celular com bateria e abra o ingresso antes de chegar.
-          </p>
+          {t.event.qrMode === "STATIC" ? (
+            <p className="mt-4 text-xs text-muted-foreground">
+              Este evento aceita o PDF com QR fixo: você pode entrar com o QR desta tela ou com o PDF, impresso ou no celular. O QR vale uma única vez, então não compartilhe nem poste
+              foto do ingresso: quem chegar primeiro com uma cópia entra no seu lugar.
+            </p>
+          ) : (
+            <p className="mt-4 text-xs text-muted-foreground">
+              A entrada é pelo QR desta tela, que muda a cada 30 segundos{wallet.googleRotating ? " (ou pelo QR do Google Wallet, que também muda)" : ""}: print, foto, PDF
+              {wallet.googleRotating ? " e Apple Wallet" : " e carteiras"} não valem na portaria. Deixe o celular com bateria e abra o ingresso antes de chegar.
+            </p>
+          )}
           {organizer && (
             <p className="mt-3 flex items-start justify-center gap-1.5 border-t border-border pt-3 text-xs text-muted-foreground">
               <Building2 className="mt-0.5 size-3.5 shrink-0" aria-hidden />

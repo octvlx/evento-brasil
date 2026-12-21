@@ -770,6 +770,8 @@ function Review(
         </Row>
         <Row k="Transferência">Até {v.transferDeadlineHours} horas antes do início; no máximo {v.transferMaxTransfers} transferência(s) por ingresso.</Row>
         <Row k="Devolução ao titular anterior">{v.transferAllowReturn ? "Permitida com pedido, aceite e consumo do limite" : "Não permitida"}</Row>
+        <Row k="Ingresso na portaria">{v.qrMode === "STATIC" ? "PDF com QR fixo (também vale o QR dinâmico do celular)" : "QR dinâmico no celular (print e PDF não entram)"}</Row>
+        <Row k="Entrada sem QR pela equipe de portaria">{v.manualCheckinByStaff ? "Permitida, com documento e motivo" : "Só dono, administradores e gerentes"}</Row>
         <Row k="Política">{v.refundPolicy}</Row>
       </Section>
 

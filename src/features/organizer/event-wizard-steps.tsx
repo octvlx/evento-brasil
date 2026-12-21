@@ -611,6 +611,41 @@ export function StepSettings({ form, errors }: { form: Form; errors: Errors }) {
           {(a) => <input {...a} type="checkbox" {...form.register("transferAllowReturn")} />}
         </Field>
       </section>
+      <section aria-labelledby="ew-entry-title" className="grid gap-4">
+        <h3 id="ew-entry-title" className="font-display text-base font-bold">Entrada no evento</h3>
+        <fieldset className="grid gap-3" aria-describedby={errors.qrMode ? "ew-qrMode-error" : undefined}>
+          <legend className="text-sm font-semibold">Como o público mostra o ingresso na portaria</legend>
+          <label className="flex gap-3 rounded-2xl border border-border p-4 text-sm has-[:checked]:border-secondary has-[:checked]:bg-secondary/5">
+            <input type="radio" className="mt-1" data-field="qrMode" {...radio(form, "qrMode", "DYNAMIC")} />
+            <span>
+              <strong className="block">QR dinâmico no celular (recomendado)</strong>
+              O QR muda a cada 30 segundos na tela do celular: print, foto e PDF não entram. Mais proteção contra cambismo e golpes.
+            </span>
+          </label>
+          <label className="flex gap-3 rounded-2xl border border-border p-4 text-sm has-[:checked]:border-secondary has-[:checked]:bg-secondary/5">
+            <input type="radio" className="mt-1" data-field="qrMode" {...radio(form, "qrMode", "STATIC")} />
+            <span>
+              <strong className="block">PDF com QR fixo</strong>
+              O comprador pode imprimir o ingresso ou mostrar o PDF. O QR vale uma vez só, mas uma cópia (print ou foto) entra no lugar do titular se chegar primeiro. O QR dinâmico do celular continua valendo.
+            </span>
+          </label>
+          {errors.qrMode && (
+            <p id="ew-qrMode-error" className="text-xs font-medium text-destructive">
+              <span aria-hidden>⚠ </span>
+              {errors.qrMode}
+            </p>
+          )}
+          <p className="text-xs text-muted-foreground">Depois que houver vendas, o evento pode passar do QR dinâmico para o PDF, mas não voltar: os PDFs já impressos deixariam de valer.</p>
+        </fieldset>
+        <Field
+          name="manualCheckinByStaff"
+          label="Permitir que a equipe de portaria dê entrada sem QR"
+          error={errors.manualCheckinByStaff}
+          help="Para quem está sem celular ou sem bateria: a equipe busca o nome, confere um documento com foto e libera. Dono, administradores e gerentes do evento sempre podem; cada entrada fica registrada com o motivo e quem liberou."
+        >
+          {(a) => <input {...a} type="checkbox" {...form.register("manualCheckinByStaff")} />}
+        </Field>
+      </section>
       <section aria-labelledby="ew-more-title" className="space-y-2 rounded-2xl border border-border p-4 text-sm">
         <h3 id="ew-more-title" className="font-display text-base font-bold">
           Outras configurações

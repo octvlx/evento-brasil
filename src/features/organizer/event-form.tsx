@@ -40,7 +40,7 @@ export function EventForm({ eventId, defaults, categories, venues, locked, relev
   const [venueMode, setVenueMode] = useState<"existing" | "new">(defaults.venueId || !venues.length ? (defaults.venueId ? "existing" : "new") : "existing");
   const form = useForm<EventInput>({
     resolver: zodResolver(eventInputSchema),
-    defaultValues: { locationType: "VENUE", timezone: "America/Sao_Paulo", ageRestriction: 0, refundWindowDays: 7, refundMinHoursBeforeEvent: 48, transferDeadlineHours: 24, transferMaxTransfers: 1, transferAllowReturn: false, ...defaults },
+    defaultValues: { locationType: "VENUE", timezone: "America/Sao_Paulo", ageRestriction: 0, refundWindowDays: 7, refundMinHoursBeforeEvent: 48, transferDeadlineHours: 24, transferMaxTransfers: 1, transferAllowReturn: false, qrMode: "DYNAMIC", manualCheckinByStaff: false, ...defaults },
   });
   const { errors } = form.formState;
   const locationType = useWatch({ control: form.control, name: "locationType" });
@@ -333,6 +333,26 @@ export function EventForm({ eventId, defaults, categories, venues, locked, relev
           <p className="mt-1 text-xs text-muted-foreground">A devolução exige pedido do titular atual e aceite do destinatário, e consome uma transferência do limite. Permita ao menos 2 para habilitá-la. Não é um desfazer unilateral.</p>
           <p className="mt-1 text-xs text-muted-foreground">Com ingressos vendidos ou reservados, reduza a antecedência, aumente o limite ou habilite a devolução; os direitos já oferecidos não podem ser reduzidos.</p>
         </div>
+        <fieldset className="sm:col-span-2 grid gap-3 rounded-2xl border border-border p-4">
+          <legend className="px-1 text-sm font-semibold">Entrada no evento</legend>
+          <label className="flex gap-2 text-sm">
+            <input type="radio" value="DYNAMIC" className="mt-1" {...form.register("qrMode")} />
+            <span>
+              <strong>QR dinâmico no celular (recomendado).</strong> Print, foto e PDF não entram.
+            </span>
+          </label>
+          <label className="flex gap-2 text-sm">
+            <input type="radio" value="STATIC" className="mt-1" {...form.register("qrMode")} />
+            <span>
+              <strong>PDF com QR fixo.</strong> O comprador pode imprimir; o QR vale uma vez, mas uma cópia entra no lugar do titular se chegar primeiro.
+            </span>
+          </label>
+          <FieldError message={errors.qrMode?.message} />
+          <p className="text-xs text-muted-foreground">Com vendas, o evento pode passar do QR dinâmico para o PDF, mas não voltar: os PDFs já impressos deixariam de valer.</p>
+          <label className="flex items-center gap-2 text-sm font-semibold">
+            <input type="checkbox" {...form.register("manualCheckinByStaff")} /> Permitir que a equipe de portaria dê entrada sem QR (com documento e motivo)
+          </label>
+        </fieldset>
         <div className="sm:col-span-2">
           <Label htmlFor="accessibilityInfo">Acessibilidade</Label>
           <Textarea id="accessibilityInfo" className="mt-1.5" placeholder="Rampas, banheiros adaptados, Libras, espaço para cadeirantes…" {...form.register("accessibilityInfo")} />

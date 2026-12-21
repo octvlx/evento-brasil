@@ -1,3 +1,4 @@
+import { MANUAL_CHECKIN_REASON_LABELS } from "@/lib/manual-checkin";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -114,6 +115,7 @@ async function Content({ params, searchParams }: { params: Promise<{ eventId: st
             <option value="">Online e offline</option>
             <option value="online">Online</option>
             <option value="offline">Offline (sincronizadas)</option>
+            <option value="manual">Entrada sem QR</option>
           </Select>
         </div>
         <div className="flex flex-wrap items-end gap-2">
@@ -131,6 +133,11 @@ async function Content({ params, searchParams }: { params: Promise<{ eventId: st
         {report.rows.map((h) => (
           <li key={h.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 p-3">
             <span className="tabular-nums text-muted-foreground">{formatDateTimeShort(h.scannedAt, report.timezone)}</span>
+            {h.method === "MANUAL" && (
+              <span className="rounded-full bg-secondary/10 px-2 py-0.5 text-xs font-semibold text-secondary" title={h.manualReason ? MANUAL_CHECKIN_REASON_LABELS[h.manualReason] : undefined}>
+                sem QR{h.manualReason ? ` · ${MANUAL_CHECKIN_REASON_LABELS[h.manualReason]}` : ""}
+              </span>
+            )}
             {h.offline && <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground">offline</span>}
             <span className="min-w-0 flex-1 truncate">
               {h.ticket?.holderName ?? "—"}

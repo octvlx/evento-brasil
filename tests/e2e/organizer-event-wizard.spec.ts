@@ -105,11 +105,17 @@ test("organizador cria um evento pelo assistente passo a passo", async ({ page }
 
   // Etapa 5 → revisão.
   await expect(page.getByRole("heading", { name: "Configurações", exact: true })).toBeVisible();
+  // Modo do QR: padrão dinâmico; o organizador escolhe o PDF com QR fixo.
+  await expect(page.getByRole("radio", { name: /QR dinâmico no celular/ })).toBeChecked();
+  await page.getByRole("radio", { name: /PDF com QR fixo/ }).check();
+  await page.getByRole("checkbox", { name: /equipe de portaria dê entrada sem QR/ }).check();
   await page.getByRole("button", { name: "Continuar para a revisão" }).click();
   await expect(page.getByRole("heading", { name: "Revisão e publicação" })).toBeVisible();
   await expect(page.getByRole("progressbar", { name: "Progresso do cadastro" })).toHaveAttribute("aria-valuenow", "100");
   await expect(page.getByText(title).first()).toBeVisible();
   await expect(page.getByText("1 foto", { exact: true })).toBeVisible();
+  await expect(page.getByText(/PDF com QR fixo \(também vale o QR dinâmico do celular\)/)).toBeVisible();
+  await expect(page.getByText("Permitida, com documento e motivo")).toBeVisible();
 
   // "Editar" leva direto à etapa; o indicador volta para a revisão.
   await page.getByRole("button", { name: "Editar ingressos e preços" }).click();

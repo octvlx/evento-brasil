@@ -261,6 +261,8 @@ async function Content({ params }: { params: Promise<{ id: string }> }) {
             transferDeadlineHours: event.transferDeadlineHours,
             transferMaxTransfers: event.transferMaxTransfers,
             transferAllowReturn: event.transferAllowReturn,
+            qrMode: event.qrMode,
+            manualCheckinByStaff: event.manualCheckinByStaff,
             refundWindowDays: event.refundWindowDays,
             refundMinHoursBeforeEvent: event.refundMinHoursBeforeEvent,
             accessibilityInfo: event.accessibilityInfo ?? undefined,

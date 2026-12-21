@@ -5,6 +5,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { Skeleton } from "@/components/ui/primitives";
+import { ManualCheckin } from "@/features/checkin/manual-checkin";
 import { Scanner } from "@/features/checkin/scanner";
 import { db } from "@/server/db";
 import { requireUser } from "@/server/auth/current";
@@ -70,6 +71,7 @@ async function Content({ params }: { params: Promise<{ eventId: string }> }) {
         </div>
       )}
       <Scanner eventId={eventId} userId={user.id} initialCounters={{ admitted, total }} />
+      {(canSeeAllHistory || event.manualCheckinByStaff) && <ManualCheckin eventId={eventId} />}
       {divergences > 0 && (
         <p className="mt-4 rounded-xl border border-warning/40 bg-warning-soft p-3 text-sm">
           {divergences === 1 ? "1 leitura offline" : `${divergences} leituras offline`} com divergência entre o aparelho e o servidor.{" "}
@@ -92,6 +94,11 @@ async function Content({ params }: { params: Promise<{ eventId: string }> }) {
           {history.map((h) => (
             <li key={h.id} className="flex items-center justify-between gap-2 p-3">
               <span className="tabular-nums text-muted-foreground">{formatTime(h.scannedAt, event.timezone)}</span>
+              {h.method === "MANUAL" && (
+                <span className="rounded-full bg-secondary/10 px-2 py-0.5 text-xs font-semibold text-secondary" title="Entrada sem QR, com documento conferido">
+                  sem QR
+                </span>
+              )}
               {h.offline && (
                 <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground" title="Lida sem internet e enviada depois">
                   offline

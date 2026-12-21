@@ -3,6 +3,7 @@ import "server-only";
 import { Prisma, type LedgerAccount } from "@/generated/prisma/client";
 import type { Db } from "../db";
 import { formatDateTimeShort } from "@/lib/datetime";
+import { MANUAL_CHECKIN_REASON_LABELS, type ManualCheckinReasonValue } from "@/lib/manual-checkin";
 import type { SalesPeriod } from "@/features/reports/period";
 import { DEFAULT_ORDER_STATUSES, ORDER_LIST_METHODS, ORDER_LIST_STATUSES, type OrderListMethod, type OrderListStatus } from "@/features/reports/order-filters";
 import { notFound } from "../errors";
@@ -478,13 +479,16 @@ export function checkinHistoryToCsv(
     offline: boolean;
     offlineLocalResult: string | null;
     divergence: string | null;
+    // Opcionais: quem monta o CSV sem as colunas novas continua funcionando.
+    method?: string;
+    manualReason?: string | null;
     ticket: { code: string; holderName: string | null } | null;
     scannedBy: { name: string };
   }[],
   timezone: string,
   truncated: boolean,
 ): string {
-  const rows: unknown[][] = [["Quando", "Resultado", "Código do ingresso", "Titular", "Leitor (equipe)", "Origem", "Resultado no aparelho", "Divergência"]];
+  const rows: unknown[][] = [["Quando", "Resultado", "Código do ingresso", "Titular", "Leitor (equipe)", "Origem", "Resultado no aparelho", "Divergência", "Entrada", "Motivo (sem QR)"]];
   for (const i of items) {
     rows.push([
       formatDateTimeShort(i.scannedAt, timezone),
@@ -495,6 +499,8 @@ export function checkinHistoryToCsv(
       i.offline ? "Offline" : "Online",
       i.offlineLocalResult ? (CHECKIN_RESULT_LABEL[i.offlineLocalResult] ?? i.offlineLocalResult) : "",
       i.divergence ?? "",
+      i.method === "MANUAL" ? "Sem QR" : "QR",
+      i.manualReason ? (MANUAL_CHECKIN_REASON_LABELS[i.manualReason as ManualCheckinReasonValue] ?? i.manualReason) : "",
     ]);
   }
   if (truncated) rows.push(["Exportação limitada; filtre por resultado ou origem para ver o restante."]);

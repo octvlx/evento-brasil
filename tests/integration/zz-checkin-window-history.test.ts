@@ -126,7 +126,7 @@ describe("histórico completo", () => {
 
     const exp = await exportCheckinHistory(db, owner, event.id, { result: "ADMITTED" });
     const csv = checkinHistoryToCsv(exp.items, exp.timezone, exp.truncated).replace(/^﻿/, "").split("\r\n");
-    expect(csv[0]).toBe('"Quando","Resultado","Código do ingresso","Titular","Leitor (equipe)","Origem","Resultado no aparelho","Divergência"');
+    expect(csv[0]).toBe('"Quando","Resultado","Código do ingresso","Titular","Leitor (equipe)","Origem","Resultado no aparelho","Divergência","Entrada","Motivo (sem QR)"');
     expect(csv).toHaveLength(3);
     expect(csv[1]).toContain(`"${tickets[0].code}"`);
     expect(csv[1]).toContain('"Entrada liberada"');

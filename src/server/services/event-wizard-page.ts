@@ -73,6 +73,8 @@ export async function wizardPageData(db: Db, organizationId: string, event: Wiza
     transferDeadlineHours: String(event.transferDeadlineHours),
     transferMaxTransfers: String(event.transferMaxTransfers),
     transferAllowReturn: event.transferAllowReturn,
+    qrMode: event.qrMode,
+    manualCheckinByStaff: event.manualCheckinByStaff,
     refundWindowDays: String(event.refundWindowDays),
     refundMinHoursBeforeEvent: String(event.refundMinHoursBeforeEvent),
   };
