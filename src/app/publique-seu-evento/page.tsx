@@ -22,6 +22,7 @@ import { commissionHeadline, computeFees, PROMOTION_NAME, promotionLastDay } fro
 import { formatDateShort } from "@/lib/datetime";
 import { PayoutSimulator } from "@/features/fees/payout-simulator";
 import { ProducerLeadForm } from "@/features/producer-leads/lead-form";
+import { WhatsAppFloatingButton } from "@/features/producer-leads/whatsapp-button";
 import { OrganizerOriginCapture } from "@/features/producer-leads/origin-capture";
 import { PlatformPixel } from "@/features/tracking/platform-pixel";
 import { BRAND } from "@/lib/brand";
@@ -90,6 +91,7 @@ export default function PublishEventPage() {
   return (
     <div className="pb-6">
       <PlatformPixel />
+      <WhatsAppFloatingButton />
       {/* Abertura */}
       <section className="mx-auto max-w-7xl px-4 pt-6 sm:px-6 sm:pt-8">
         <div className="bg-hero relative overflow-hidden rounded-3xl px-6 py-10 text-white sm:px-12 sm:py-14">
