@@ -551,6 +551,12 @@ model Event {
   // Portaria: o check-in abre estes minutos antes do início (padrão 6 h; o organizador
   // escolhe de 0 a 7 dias, regra no serviço; o CHECK do banco aceita até 1 ano).
   checkinOpensMinutesBefore  Int             @default(360)
+  // Portaria: DYNAMIC (padrão) só aceita o QR que muda na tela do celular; STATIC também
+  // aceita o QR fixo impresso no PDF (escolha do organizador, com risco de print repassado).
+  qrMode                     TicketQrMode    @default(DYNAMIC)
+  // Entrada sem QR (busca por nome): dono, administrador e gerente sempre podem; a equipe
+  // de portaria só quando o organizador libera neste evento.
+  manualCheckinByStaff       Boolean         @default(false)
   transferMaxTransfers       Int             @default(1)
   transferAllowReturn        Boolean         @default(false)
   accessibilityInfo          String?
@@ -1100,6 +1106,28 @@ enum CheckinResult {
 }
 
 /// Diferença entre o que o aparelho offline mostrou na porta e o que o servidor decidiu.
+/// Modo do QR de entrada do evento.
+enum TicketQrMode {
+  /// Só o QR que muda a cada 30 s na tela do celular (print, foto e PDF não valem).
+  DYNAMIC
+  /// Também o QR fixo do PDF (uso único, mas uma cópia entra no lugar do titular).
+  STATIC
+}
+
+/// Como a entrada foi registrada.
+enum CheckinMethod {
+  QR
+  MANUAL
+}
+
+/// Motivo da entrada sem QR.
+enum ManualCheckinReason {
+  NO_PHONE
+  NO_BATTERY
+  APP_PROBLEM
+  OTHER
+}
+
 enum OfflineDivergence {
   /// Liberado sem internet, mas o servidor não admitiu (já usado em outro aparelho, cancelado...).
   ADMITTED_BUT_REJECTED
@@ -1120,6 +1148,10 @@ model TicketCheckin {
   offlineLocalResult CheckinResult?
   /// Leitura offline em que o aparelho e o servidor discordaram.
   divergence         OfflineDivergence?
+  /// QR (leitura) ou MANUAL (entrada sem QR, pela busca na portaria).
+  method             CheckinMethod      @default(QR)
+  /// Entrada sem QR: motivo escolhido pela equipe (documento conferido).
+  manualReason       ManualCheckinReason?
 
   ticket    IssuedTicket? @relation(fields: [ticketId], references: [id])
   event     Event         @relation(fields: [eventId], references: [id])

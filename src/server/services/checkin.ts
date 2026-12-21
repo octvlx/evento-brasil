@@ -1,6 +1,7 @@
 import "server-only";
+import { MANUAL_CHECKIN_REASONS, MANUAL_CHECKIN_REASON_LABELS } from "@/lib/manual-checkin";
 import { seatLabelsFor } from "./seat-holds";
-import type { CheckinResult, EventStatus, OfflineDivergence, TicketKind } from "@/generated/prisma/client";
+import type { CheckinResult, EventStatus, ManualCheckinReason, OfflineDivergence, TicketKind, TicketQrMode } from "@/generated/prisma/client";
 import { CHECKIN_GRACE_MS, checkinNotYetOpen, checkinOpensAt, checkinWindowOpen, MAX_CHECKIN_OPENS_MINUTES } from "@/lib/event-lifecycle";
 import { formatDateTimeShort } from "@/lib/datetime";
 import { audit } from "../audit";
@@ -79,6 +80,12 @@ async function recordWalletTotpFailure(tx: Tx, actor: Actor, ticket: { id: strin
 export const staticQrAccepted = () =>
   process.env.NODE_ENV !== "production" && (process.env.QR_STATIC_ACCEPTED ?? (env().QR_STATIC_ACCEPTED ? "true" : "false")) === "true";
 
+/**
+ * QR fixo (EB1, o do PDF) vale na portaria DESTE evento? Só se o organizador escolheu o modo
+ * STATIC no evento (ou na transição de testes acima). O padrão é DYNAMIC: só o QR que muda.
+ */
+export const eventAcceptsStaticQr = (event: { qrMode: TicketQrMode }) => event.qrMode === "STATIC" || staticQrAccepted();
+
 const MESSAGES: Record<CheckinResult, string> = {
   ADMITTED: "Entrada liberada",
   DUPLICATE: "Ingresso JÁ UTILIZADO",
@@ -109,8 +116,8 @@ export async function checkinCounters(db: Db, actor: Actor, eventId: string) {
 // (nem UPDATEs que não mexem na chave), mas espera quem segura FOR UPDATE — ou seja,
 // cancelamento, reembolso e chargeback — e impede que eles comecem no meio da leitura.
 async function lockEventForCheckin(tx: Tx, eventId: string) {
-  const rows = await tx.$queryRaw<{ status: EventStatus; startsAt: Date; endsAt: Date; checkinOpensMinutesBefore: number; timezone: string; organizationId: string }[]>`
-    SELECT status, "startsAt", "endsAt", "checkinOpensMinutesBefore", timezone, "organizationId" FROM "Event" WHERE id = ${eventId} FOR KEY SHARE`;
+  const rows = await tx.$queryRaw<{ status: EventStatus; startsAt: Date; endsAt: Date; checkinOpensMinutesBefore: number; timezone: string; organizationId: string; qrMode: TicketQrMode; manualCheckinByStaff: boolean }[]>`
+    SELECT status, "startsAt", "endsAt", "checkinOpensMinutesBefore", timezone, "organizationId", "qrMode", "manualCheckinByStaff" FROM "Event" WHERE id = ${eventId} FOR KEY SHARE`;
   if (!rows[0]) throw notFound("Evento não encontrado.");
   const r = rows[0];
   return { ...r, startsAt: new Date(r.startsAt), endsAt: new Date(r.endsAt), checkinOpensMinutesBefore: Number(r.checkinOpensMinutesBefore) };
@@ -252,7 +259,7 @@ export async function checkInTicket(
         }
       }
       const parsed = dynamic ? null : parseQrPayload(rawPayload);
-      if (parsed && !staticQrAccepted()) {
+      if (parsed && !eventAcceptsStaticQr(event)) {
         await record("INVALID", null);
         return { result: "INVALID", note: "STATIC_REFUSED" };
       }
@@ -349,6 +356,180 @@ export async function checkInTicket(
 }
 
 // ---------------------------------------------------------------------------
+// Entrada sem QR (busca por nome, documento conferido pela equipe)
+// ---------------------------------------------------------------------------
+
+export { MANUAL_CHECKIN_REASONS, MANUAL_CHECKIN_REASON_LABELS };
+export const MANUAL_SEARCH_MIN = 3;
+export const MANUAL_SEARCH_LIMIT = 10;
+const MANUAL_CHECKIN_AUDIT = "checkin.manual_admitted";
+
+/**
+ * Quem pode dar entrada sem QR: dono, administrador e gerente de evento (quem vê o histórico
+ * completo); a equipe de portaria só se o organizador liberou neste evento. Sem o QR, a
+ * equipe pode liberar qualquer nome da lista, por isso a liberação é por evento.
+ */
+async function assertManualCheckinAccess(client: Db | Tx, actor: Actor, eventId: string, staffAllowed?: boolean) {
+  const { canSeeAllHistory } = await resolveCheckinAccess(client, actor, eventId);
+  if (canSeeAllHistory) return;
+  const allowed = staffAllowed ?? (await client.event.findUnique({ where: { id: eventId }, select: { manualCheckinByStaff: true } }))?.manualCheckinByStaff;
+  if (!allowed) throw new AppError("FORBIDDEN", "A entrada sem QR não foi liberada para a equipe de portaria neste evento.");
+}
+
+export interface ManualCheckinMatch {
+  code: string;
+  holderName: string | null;
+  /** E-mail parcialmente oculto, só para diferenciar homônimos. */
+  emailHint: string | null;
+  ticketTypeName: string;
+  ticketKind: TicketKind;
+  seat: string | null;
+  status: "VALID" | "CHECKED_IN" | "REVOKED";
+  checkedInAt: Date | null;
+  simulated: boolean;
+}
+
+/** "maria.silva@gmail.com" → "ma•••@gmail.com". */
+export function maskEmail(email: string | null | undefined): string | null {
+  if (!email) return null;
+  const [user, domain] = email.split("@");
+  if (!domain) return null;
+  return `${user.slice(0, 2)}•••@${domain}`;
+}
+
+/**
+ * Busca para a entrada sem QR: só ingressos DESTE evento, por nome do titular, e-mail,
+ * código do ingresso ou do pedido. No mínimo 3 caracteres e no máximo 10 resultados, com
+ * dados mínimos (e-mail oculto). Só com internet: a lista offline não leva nomes.
+ */
+export async function searchManualCheckin(db: Db, actor: Actor, eventId: string, rawQuery: unknown): Promise<ManualCheckinMatch[]> {
+  await assertManualCheckinAccess(db, actor, eventId);
+  const q = typeof rawQuery === "string" ? rawQuery.trim().slice(0, 80) : "";
+  // Conta só letras e números: "%%%" ou "___" não podem virar um curinga que lista o evento.
+  if (q.replace(/[^\p{L}\p{N}]/gu, "").length < MANUAL_SEARCH_MIN) throw new AppError("VALIDATION", `Digite pelo menos ${MANUAL_SEARCH_MIN} letras do nome, o e-mail ou o código.`);
+  const upper = q.toUpperCase();
+  // O `contains` do Prisma não escapa os curingas do LIKE: "%" e "_" viram texto literal aqui.
+  const literal = q.replace(/[\\%_]/g, (c) => `\\${c}`);
+  const rows = await db.issuedTicket.findMany({
+    where: {
+      eventId,
+      OR: [
+        { holderName: { contains: literal, mode: "insensitive" } },
+        { holderEmail: { contains: literal, mode: "insensitive" } },
+        { code: upper },
+        { order: { publicCode: upper } },
+      ],
+    },
+    orderBy: [{ holderName: "asc" }, { code: "asc" }],
+    take: MANUAL_SEARCH_LIMIT,
+    select: {
+      code: true,
+      holderName: true,
+      holderEmail: true,
+      status: true,
+      checkedInAt: true,
+      orderItemId: true,
+      sequence: true,
+      ticketType: { select: { name: true, kind: true } },
+      order: { select: { isSimulated: true } },
+    },
+  });
+  const seats = await seatLabelsFor(db, rows);
+  return rows.map((t) => ({
+    code: t.code,
+    holderName: t.holderName,
+    emailHint: maskEmail(t.holderEmail),
+    ticketTypeName: t.ticketType.name,
+    ticketKind: t.ticketType.kind,
+    seat: seats.get(`${t.orderItemId}:${t.sequence}`) ?? null,
+    status: t.status,
+    checkedInAt: t.checkedInAt,
+    simulated: t.order.isSimulated,
+  }));
+}
+
+/**
+ * Entrada sem QR: mesma transação, travas e transição condicional VALID → CHECKED_IN da
+ * leitura do QR, então uma leitura e uma entrada manual simultâneas nunca liberam duas
+ * vezes. A leitura fica registrada como MANUAL, com o motivo e quem liberou.
+ */
+export async function manualCheckIn(
+  db: Db,
+  actor: Actor,
+  eventId: string,
+  input: { code: unknown; reason: unknown; documentChecked: unknown },
+  now = new Date(),
+): Promise<CheckinResponse> {
+  const code = typeof input.code === "string" ? input.code.trim().toUpperCase().slice(0, 40) : "";
+  const reason = MANUAL_CHECKIN_REASONS.includes(input.reason as ManualCheckinReason) ? (input.reason as ManualCheckinReason) : null;
+  if (!code) throw new AppError("VALIDATION", "Escolha o ingresso na busca.");
+  if (!reason) throw new AppError("VALIDATION", "Escolha o motivo da entrada sem QR.");
+  if (input.documentChecked !== true) throw new AppError("VALIDATION", "Confira um documento com foto do titular antes de liberar.");
+
+  const outcome = await db.$transaction(
+    async (tx): Promise<{ result: CheckinResult; ticket?: CheckinResponse["ticket"]; opensAt?: Date; timezone?: string }> => {
+      const record = (result: CheckinResult, ticketId: string | null) =>
+        tx.ticketCheckin.create({ data: { eventId, ticketId, scannedById: actor.id, result, scannedAt: now, method: "MANUAL", manualReason: reason } });
+
+      await lockOrganizationForCheckin(tx, eventId);
+      const event = await lockEventForCheckin(tx, eventId);
+      await assertManualCheckinAccess(tx, actor, eventId, event.manualCheckinByStaff);
+      if (!checkinWindowOpen(event, now)) {
+        await record("EVENT_NOT_ACTIVE", null);
+        return checkinNotYetOpen(event, now) ? { result: "EVENT_NOT_ACTIVE", opensAt: checkinOpensAt(event), timezone: event.timezone } : { result: "EVENT_NOT_ACTIVE" };
+      }
+
+      // Só ingressos deste evento: a busca não alcança outros eventos nem outras organizações.
+      const ticket = await tx.issuedTicket.findFirst({ where: { code, eventId }, include: ticketForView });
+      if (!ticket) {
+        await record("INVALID", null);
+        return { result: "INVALID" };
+      }
+      const transferred = await wasTransferred(tx, ticket.id);
+      const seat = (await seatLabelsFor(tx, [ticket])).get(`${ticket.orderItemId}:${ticket.sequence}`) ?? null;
+      const view = (checkedInAt: Date | null) => ({ code: ticket.code, holderName: ticket.holderName, ticketTypeName: ticket.ticketType.name, ticketKind: ticket.ticketType.kind, checkedInAt, transferred, simulated: ticket.order.isSimulated, seat });
+
+      await lockOrderForCheckin(tx, ticket.orderId);
+      if (ticket.status === "REVOKED") {
+        await record("REVOKED", ticket.id);
+        return { result: "REVOKED", ticket: view(null) };
+      }
+      const { count } = await tx.issuedTicket.updateMany({
+        where: { id: ticket.id, status: "VALID" },
+        data: { status: "CHECKED_IN", checkedInAt: now, legacyValidationToken: null },
+      });
+      if (count === 1) {
+        await record("ADMITTED", ticket.id);
+        await audit(tx, {
+          actorUserId: actor.id,
+          organizationId: event.organizationId,
+          action: MANUAL_CHECKIN_AUDIT,
+          entityType: "IssuedTicket",
+          entityId: ticket.id,
+          metadata: { eventId, reason },
+        });
+        return { result: "ADMITTED", ticket: view(now) };
+      }
+      const current = await tx.issuedTicket.findUniqueOrThrow({ where: { id: ticket.id } });
+      const result: CheckinResult = current.status === "REVOKED" ? "REVOKED" : "DUPLICATE";
+      await record(result, ticket.id);
+      return { result, ticket: view(current.checkedInAt) };
+    },
+    { ...TX_OPTIONS, isolationLevel: "ReadCommitted" },
+  );
+
+  const message =
+    outcome.result === "ADMITTED"
+      ? "Entrada liberada sem QR"
+      : outcome.result === "INVALID"
+        ? "Ingresso não encontrado neste evento"
+        : outcome.opensAt
+          ? `Check-in ainda não abriu: abre ${formatDateTimeShort(outcome.opensAt, outcome.timezone)}`
+          : MESSAGES[outcome.result];
+  return { result: outcome.result, message, ticket: outcome.ticket, ...(outcome.opensAt ? { opensAt: outcome.opensAt.toISOString() } : {}) };
+}
+
+// ---------------------------------------------------------------------------
 // Check-in offline
 // ---------------------------------------------------------------------------
 
@@ -408,8 +589,8 @@ export interface OfflinePackagePage {
 }
 
 /** Evento com portaria aberta (ou abrindo dentro da validade da lista): senão, não há lista. */
-async function offlineEventOpensAt(db: Db, eventId: string, now: Date): Promise<Date> {
-  const event = await db.event.findUnique({ where: { id: eventId }, select: { status: true, startsAt: true, endsAt: true, checkinOpensMinutesBefore: true, timezone: true } });
+async function offlineEventOpensAt(db: Db, eventId: string, now: Date): Promise<{ opensAt: Date; staticAccepted: boolean }> {
+  const event = await db.event.findUnique({ where: { id: eventId }, select: { status: true, startsAt: true, endsAt: true, checkinOpensMinutesBefore: true, timezone: true, qrMode: true } });
   // A lista pode ser baixada antes da abertura (preparação dos aparelhos), desde que a
   // portaria abra dentro da validade dela; o aparelho só libera a partir da abertura.
   const opensAt = event ? checkinOpensAt(event) : null;
@@ -418,7 +599,7 @@ async function offlineEventOpensAt(db: Db, eventId: string, now: Date): Promise<
     const when = event && opensAt && checkinNotYetOpen(event, now) ? ` A portaria abre ${formatDateTimeShort(opensAt, event.timezone)}; baixe a lista nas 12 horas anteriores.` : "";
     throw new AppError("INVALID_STATE", `O check-in deste evento não está aberto: não há lista para baixar.${when}`);
   }
-  return opensAt!;
+  return { opensAt: opensAt!, staticAccepted: eventAcceptsStaticQr(event) };
 }
 
 /** Uma página de ingressos do evento, em ordem de id; `cursor` = último id da página anterior. */
@@ -454,7 +635,7 @@ async function offlineTicketPage(db: Db, eventId: string, cursor: string | null,
  */
 export async function checkinOfflinePackage(db: Db, actor: Actor, eventId: string, now = new Date(), pageSize = OFFLINE_PAGE_SIZE): Promise<OfflinePackageStart> {
   await resolveCheckinAccess(db, actor, eventId);
-  const opensAt = await offlineEventOpensAt(db, eventId, now);
+  const { opensAt, staticAccepted } = await offlineEventOpensAt(db, eventId, now);
   const [first, total] = await Promise.all([offlineTicketPage(db, eventId, null, pageSize), db.issuedTicket.count({ where: { eventId } })]);
   const validUntil = new Date(now.getTime() + OFFLINE_PACKAGE_TTL_MS);
   // Quem baixou e quando: na sincronização, a hora informada pelo aparelho só vale se
@@ -472,7 +653,7 @@ export async function checkinOfflinePackage(db: Db, actor: Actor, eventId: strin
     generatedAt: now.toISOString(),
     validUntil: validUntil.toISOString(),
     opensAt: opensAt.toISOString(),
-    staticAccepted: staticQrAccepted(),
+    staticAccepted,
     tickets: first.tickets,
     nextCursor: first.nextCursor,
   };
@@ -669,22 +850,25 @@ export const CHECKIN_RESULTS: readonly CheckinResult[] = ["ADMITTED", "DUPLICATE
 export interface CheckinHistoryFilters {
   result?: CheckinResult;
   offline?: boolean;
+  /** Só as entradas sem QR (busca por nome na portaria). */
+  manual?: boolean;
 }
 
-/** Filtros da URL (`resultado`, `origem` = online/offline); valores desconhecidos são ignorados. */
+/** Filtros da URL (`resultado`, `origem` = online/offline/manual); valores desconhecidos são ignorados. */
 export function parseCheckinHistoryFilters(sp: Record<string, string | null | undefined>): CheckinHistoryFilters {
   const result = CHECKIN_RESULTS.includes(sp.resultado as CheckinResult) ? (sp.resultado as CheckinResult) : undefined;
+  if (sp.origem === "manual") return { result, manual: true };
   const offline = sp.origem === "offline" ? true : sp.origem === "online" ? false : undefined;
   return { result, offline };
 }
 
 /** Filtros → parâmetros de URL (links, paginação e CSV). */
 export function checkinHistoryParams(f: CheckinHistoryFilters): { resultado?: string; origem?: string } {
-  return { resultado: f.result, origem: f.offline === undefined ? undefined : f.offline ? "offline" : "online" };
+  return { resultado: f.result, origem: f.manual ? "manual" : f.offline === undefined ? undefined : f.offline ? "offline" : "online" };
 }
 
 function historyWhere(eventId: string, f: CheckinHistoryFilters) {
-  return { eventId, ...(f.result ? { result: f.result } : {}), ...(f.offline !== undefined ? { offline: f.offline } : {}) };
+  return { eventId, ...(f.result ? { result: f.result } : {}), ...(f.offline !== undefined ? { offline: f.offline } : {}), ...(f.manual ? { method: "MANUAL" as const } : {}) };
 }
 
 /** Entradas por hora local do evento ("AAAA-MM-DD HH:00"), em ordem. */
@@ -752,7 +936,7 @@ export async function exportCheckinHistory(db: Db, actor: Actor, eventId: string
     action: "checkin.history_exported",
     entityType: "Event",
     entityId: eventId,
-    metadata: { rows: items.length, truncated, result: filters.result ?? null, offline: filters.offline ?? null },
+    metadata: { rows: items.length, truncated, result: filters.result ?? null, offline: filters.offline ?? null, manual: filters.manual ?? null },
   });
   return { items, truncated, timezone: event.timezone, slug: event.slug };
 }

@@ -272,11 +272,15 @@ export async function saveEventWizardStep(db: Db, actor: Actor, eventId: string,
           transferDeadlineHours: raw.transferDeadlineHours === undefined ? current.transferDeadlineHours : raw.transferDeadlineHours,
           transferMaxTransfers: raw.transferMaxTransfers === undefined ? current.transferMaxTransfers : raw.transferMaxTransfers,
           transferAllowReturn: raw.transferAllowReturn === undefined ? current.transferAllowReturn : raw.transferAllowReturn,
+          qrMode: raw.qrMode === undefined ? current.qrMode : raw.qrMode,
+          manualCheckinByStaff: raw.manualCheckinByStaff === undefined ? current.manualCheckinByStaff : raw.manualCheckinByStaff,
         });
         data = {
           transferDeadlineHours: input.transferDeadlineHours,
           transferMaxTransfers: input.transferMaxTransfers,
           transferAllowReturn: input.transferAllowReturn,
+          qrMode: input.qrMode,
+          manualCheckinByStaff: input.manualCheckinByStaff,
           refundPolicy: input.refundPolicy,
           refundWindowDays: input.refundWindowDays,
           refundMinHoursBeforeEvent: input.refundMinHoursBeforeEvent,
@@ -297,6 +301,9 @@ export async function saveEventWizardStep(db: Db, actor: Actor, eventId: string,
         ...(step === 5 ? { transferPolicy: {
           before: { transferDeadlineHours: current.transferDeadlineHours, transferMaxTransfers: current.transferMaxTransfers, transferAllowReturn: current.transferAllowReturn },
           after: { transferDeadlineHours: event.transferDeadlineHours, transferMaxTransfers: event.transferMaxTransfers, transferAllowReturn: event.transferAllowReturn },
+        }, entryPolicy: {
+          before: { qrMode: current.qrMode, manualCheckinByStaff: current.manualCheckinByStaff },
+          after: { qrMode: event.qrMode, manualCheckinByStaff: event.manualCheckinByStaff },
         } } : {}),
       },
     });

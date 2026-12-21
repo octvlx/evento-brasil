@@ -192,7 +192,16 @@ export function helpTopics(): HelpTopic[] {
           id: "print-ou-pdf",
           question: "Posso entrar com print, foto ou o PDF do ingresso?",
           answer: [
-            "Não. Como o QR code muda a cada 30 segundos, prints, fotos, impressões e o PDF não são aceitos na entrada. O PDF serve como comprovante da compra.",
+            "Depende do evento. Na maioria, o QR code muda a cada 30 segundos, e prints, fotos, impressões e o PDF não são aceitos na entrada: o PDF serve só como comprovante da compra.",
+            "Alguns organizadores escolhem o PDF com QR fixo. Nesses eventos, a página do ingresso avisa, e o PDF vale na entrada, impresso ou no celular. O QR vale uma única vez: quem chegar primeiro com uma cópia entra no seu lugar, então não compartilhe nem poste foto do ingresso.",
+          ],
+        },
+        {
+          id: "sem-bateria",
+          question: "Fiquei sem bateria ou sem celular. Consigo entrar?",
+          answer: [
+            "Procure a equipe da entrada com um documento oficial com foto. Se o organizador liberou a entrada sem QR, a equipe encontra o seu ingresso pelo nome, confere o documento e libera a entrada. O ingresso passa a constar como usado.",
+            "Nem todo evento oferece essa opção, e ela depende de internet na portaria. Para não depender dela, carregue o celular e abra o ingresso antes de chegar.",
           ],
         },
         {
@@ -522,6 +531,23 @@ export function helpTopics(): HelpTopic[] {
           answer: [
             `Sim, se você se preparar antes. Na tela de leitura do evento, com internet e a partir de ${plural(OFFLINE_PACKAGE_TTL_MS / 3_600_000, "hora", "horas")} antes da abertura da portaria, toque em \"Baixar lista para uso offline\". A lista vale por ${plural(OFFLINE_PACKAGE_TTL_MS / 3_600_000, "hora", "horas")}; se a conexão cair, o leitor continua validando com ela e pode ser aberto de novo sem internet no mesmo aparelho.`,
             "As leituras feitas sem internet ficam guardadas e são enviadas quando a conexão volta. Sem internet, cada aparelho só conhece as próprias leituras, então use um aparelho por entrada. O modo offline não funciona em navegação privada, e a lista é apagada do aparelho ao sair da conta.",
+          ],
+          links: [{ href: "/check-in", label: "Abrir o check-in" }],
+        },
+        {
+          id: "portaria-modo-qr",
+          question: "Posso aceitar o ingresso impresso (PDF com QR fixo)?",
+          answer: [
+            "Sim. Ao criar ou editar o evento, na etapa de configurações, escolha \"PDF com QR fixo\". O PDF do comprador passa a ter o QR de entrada, que vale uma única vez; o QR dinâmico do celular continua valendo.",
+            "O padrão é o QR dinâmico, que muda a cada 30 segundos e barra print, foto e cópia. Com o QR fixo, uma cópia do ingresso entra no lugar do titular se chegar primeiro. Depois das primeiras vendas, o evento pode passar para o PDF, mas não voltar ao QR dinâmico, porque os PDFs já impressos deixariam de valer.",
+          ],
+        },
+        {
+          id: "portaria-sem-qr",
+          question: "Como dar entrada para quem está sem celular ou sem bateria?",
+          answer: [
+            "Na tela de leitura, toque em \"Entrada sem QR\", busque o titular pelo nome, e-mail ou código, confira um documento com foto, escolha o motivo e libere. A entrada usa a mesma trava da leitura do QR: o mesmo ingresso não entra duas vezes.",
+            "O dono, os administradores e os gerentes do evento sempre podem usar. Para a equipe de portaria, marque \"Permitir que a equipe de portaria dê entrada sem QR\" nas configurações do evento. A busca precisa de internet, e cada entrada fica no histórico com o motivo e quem liberou.",
           ],
           links: [{ href: "/check-in", label: "Abrir o check-in" }],
         },

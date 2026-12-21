@@ -10,9 +10,12 @@ import {
   checkinCounters,
   checkinOfflinePackage,
   checkinOfflinePackagePage,
+  manualCheckIn,
+  searchManualCheckin,
   setCheckinOpening,
   syncOfflineCheckins,
   type CheckinResponse,
+  type ManualCheckinMatch,
   type OfflineEntry,
   type OfflinePackagePage,
   type OfflinePackageStart,
@@ -27,6 +30,25 @@ export async function checkInAction(eventId: string, payload: string): Promise<A
     // Sem recontar o evento a cada leitura: o leitor soma a própria entrada e busca os
     // contadores com checkinCountersAction (M5 da auditoria de desempenho).
     return checkInTicket(db, user, eventId, payload.slice(0, 200), new Date(), { skipCounters: true });
+  });
+}
+
+/** Entrada sem QR: busca por nome, e-mail ou código, só neste evento (dados mínimos). */
+export async function manualSearchAction(eventId: string, query: string): Promise<ActionResult<ManualCheckinMatch[]>> {
+  const user = await requireUser(`/check-in/${eventId}`);
+  return toActionResult(async () => {
+    // Busca devolve dados pessoais: limite apertado por operador contra varredura da lista.
+    await rateLimit(`checkin-manual-search:${user.id}`, 30, 60_000);
+    return searchManualCheckin(db, user, eventId, query);
+  });
+}
+
+/** Entrada sem QR: documento conferido e motivo escolhido pela equipe. */
+export async function manualCheckInAction(eventId: string, input: { code: string; reason: string; documentChecked: boolean }): Promise<ActionResult<CheckinResponse>> {
+  const user = await requireUser(`/check-in/${eventId}`);
+  return toActionResult(async () => {
+    await rateLimit(`checkin-manual:${user.id}`, 20, 60_000);
+    return manualCheckIn(db, user, eventId, input);
   });
 }
 

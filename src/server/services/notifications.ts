@@ -82,6 +82,7 @@ export function toPdfTicket(
     ticketTypeName: seatOf(t) ? `${t.ticketType.name} · Assento ${seatOf(t)}` : t.ticketType.name,
     orderCode: t.order.publicCode,
     isSimulated: t.order.isSimulated,
+    staticQr: t.event.qrMode === "STATIC",
     event: {
       title: t.event.title,
       startsAt: t.event.startsAt,

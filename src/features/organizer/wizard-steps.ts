@@ -3,7 +3,7 @@
 // (que SEMPRE revalida). As mensagens reaproveitam os campos de `eventInputSchema`.
 import { z } from "zod";
 import { isValidLocalDateTime } from "@/lib/datetime";
-import { requireVenueCity, transferPolicyFields, validateTransferPolicySettings, eventInputSchema, venueInputSchema, type EventInput } from "@/features/schemas";
+import { requireVenueCity, entryPolicyFields, transferPolicyFields, validateTransferPolicySettings, eventInputSchema, venueInputSchema, type EventInput } from "@/features/schemas";
 
 export const WIZARD_STEPS = [
   {
@@ -181,6 +181,7 @@ export const step4Schema = z.object({
 
 export const step5Schema = z.object({
   ...transferPolicyFields,
+  ...entryPolicyFields,
   refundPolicy: s.refundPolicy,
   refundWindowDays: s.refundWindowDays,
   refundMinHoursBeforeEvent: s.refundMinHoursBeforeEvent,
@@ -200,7 +201,7 @@ export const STEP_FIELDS: Record<DataStep, readonly string[]> = {
   2: ["timezone", "startsAtLocal", "endsAtLocal", "locationType", "venueMode", "venueId", "newVenue", "onlineUrl"],
   3: ["capacity", "halfPriceQuotaPercent", "maxTicketsPerAccount", "salesStartLocal", "salesEndLocal"],
   4: ["description", "coverImageUrl", "ageRestriction", "accessibilityInfo", "mapImageUrl", "isUnlisted"],
-  5: ["refundPolicy", "refundWindowDays", "refundMinHoursBeforeEvent", "transferDeadlineHours", "transferMaxTransfers", "transferAllowReturn"],
+  5: ["refundPolicy", "refundWindowDays", "refundMinHoursBeforeEvent", "transferDeadlineHours", "transferMaxTransfers", "transferAllowReturn", "qrMode", "manualCheckinByStaff"],
 };
 
 /** Todos os valores do assistente (estado único do formulário no navegador). */
@@ -241,6 +242,8 @@ export interface WizardValues {
   transferDeadlineHours: string;
   transferMaxTransfers: string;
   transferAllowReturn: boolean;
+  qrMode: "DYNAMIC" | "STATIC";
+  manualCheckinByStaff: boolean;
   refundPolicy: string;
   refundWindowDays: string;
   refundMinHoursBeforeEvent: string;
@@ -273,6 +276,8 @@ export const BLANK_WIZARD_VALUES: WizardValues = {
   transferDeadlineHours: "24",
   transferMaxTransfers: "1",
   transferAllowReturn: false,
+  qrMode: "DYNAMIC",
+  manualCheckinByStaff: false,
   refundPolicy: DEFAULT_REFUND_POLICY,
   refundWindowDays: "7",
   refundMinHoursBeforeEvent: "48",
@@ -322,6 +327,8 @@ export function wizardToEventInput(v: WizardValues, changeReason?: string): Even
     transferDeadlineHours: v.transferDeadlineHours,
     transferMaxTransfers: v.transferMaxTransfers,
     transferAllowReturn: v.transferAllowReturn,
+    qrMode: v.qrMode,
+    manualCheckinByStaff: v.manualCheckinByStaff,
     changeReason: changeReason?.trim() || undefined,
   };
 }
@@ -365,6 +372,8 @@ export function stepPayload(step: DataStep, v: WizardValues): Record<string, unk
         transferDeadlineHours: v.transferDeadlineHours,
         transferMaxTransfers: v.transferMaxTransfers,
         transferAllowReturn: v.transferAllowReturn,
+        qrMode: v.qrMode,
+        manualCheckinByStaff: v.manualCheckinByStaff,
         refundPolicy: v.refundPolicy,
         refundWindowDays: v.refundWindowDays,
         refundMinHoursBeforeEvent: v.refundMinHoursBeforeEvent,

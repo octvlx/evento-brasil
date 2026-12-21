@@ -1,4 +1,5 @@
 import "server-only";
+import { qrModeChangeError } from "@/lib/qr-mode";
 import type { EventStatus } from "@/generated/prisma/client";
 import { eventInputSchema, ticketTypeInputSchema, type EventInput, type TicketTypeInput } from "@/features/schemas";
 import { onlyDigits } from "@/lib/br";
@@ -106,6 +107,8 @@ function eventData(input: ReturnType<typeof eventInputSchema.parse>) {
     transferDeadlineHours: input.transferDeadlineHours,
     transferMaxTransfers: input.transferMaxTransfers,
     transferAllowReturn: input.transferAllowReturn,
+    qrMode: input.qrMode,
+    manualCheckinByStaff: input.manualCheckinByStaff,
     refundPolicy: input.refundPolicy,
     refundWindowDays: input.refundWindowDays,
     refundMinHoursBeforeEvent: input.refundMinHoursBeforeEvent,
@@ -129,7 +132,7 @@ export async function createEvent(db: Db, actor: Actor, organizationId: string, 
     });
     await audit(tx, {
       actorUserId: actor.id, organizationId, action: "event.created", entityType: "Event", entityId: event.id,
-      metadata: { transferPolicy: { transferDeadlineHours: event.transferDeadlineHours, transferMaxTransfers: event.transferMaxTransfers, transferAllowReturn: event.transferAllowReturn } },
+      metadata: { transferPolicy: { transferDeadlineHours: event.transferDeadlineHours, transferMaxTransfers: event.transferMaxTransfers, transferAllowReturn: event.transferAllowReturn }, entryPolicy: { qrMode: event.qrMode, manualCheckinByStaff: event.manualCheckinByStaff } },
     });
     return event;
   });
@@ -191,6 +194,8 @@ export async function updateEvent(db: Db, actor: Actor, eventId: string, raw: Ev
       transferDeadlineHours: raw.transferDeadlineHours === undefined ? current.transferDeadlineHours : raw.transferDeadlineHours,
       transferMaxTransfers: raw.transferMaxTransfers === undefined ? current.transferMaxTransfers : raw.transferMaxTransfers,
       transferAllowReturn: raw.transferAllowReturn === undefined ? current.transferAllowReturn : raw.transferAllowReturn,
+      qrMode: raw.qrMode === undefined ? current.qrMode : raw.qrMode,
+      manualCheckinByStaff: raw.manualCheckinByStaff === undefined ? current.manualCheckinByStaff : raw.manualCheckinByStaff,
     });
     // Término passado conta como encerrado mesmo antes do job gravar COMPLETED.
     if (!EDITABLE.includes(effectiveEventStatus(current))) throw invalidState("Este evento não pode mais ser editado.");
@@ -204,6 +209,8 @@ export async function updateEvent(db: Db, actor: Actor, eventId: string, raw: Ev
     };
     if (committed > 0 && (policy.transferDeadlineHours > current.transferDeadlineHours || policy.transferMaxTransfers < current.transferMaxTransfers || (current.transferAllowReturn && !policy.transferAllowReturn)))
       throw new AppError("VALIDATION", "Já há ingressos vendidos ou reservados: a política de transferência só pode ficar mais favorável ao comprador.");
+    const qrModeError = qrModeChangeError(current.qrMode, input.qrMode, committed);
+    if (qrModeError) throw new AppError("VALIDATION", qrModeError);
     if (input.capacity < committed) throw new AppError("VALIDATION", `Capacidade não pode ser menor que ${committed} ingressos já vendidos/reservados.`);
     // Quem já comprou não pode perder direito de reembolso: com vendas, a política
     // só pode ficar mais generosa (mais dias após a compra, menos horas de antecedência).
@@ -247,6 +254,9 @@ export async function updateEvent(db: Db, actor: Actor, eventId: string, raw: Ev
           before: { transferDeadlineHours: current.transferDeadlineHours, transferMaxTransfers: current.transferMaxTransfers, transferAllowReturn: current.transferAllowReturn },
           after: policy,
         },
+        ...(current.qrMode !== input.qrMode || current.manualCheckinByStaff !== input.manualCheckinByStaff
+          ? { entryPolicy: { before: { qrMode: current.qrMode, manualCheckinByStaff: current.manualCheckinByStaff }, after: { qrMode: input.qrMode, manualCheckinByStaff: input.manualCheckinByStaff } } }
+          : {}),
       },
     });
     if (halfChanged) {
@@ -619,6 +629,8 @@ export async function duplicateEvent(db: Db, actor: Actor, eventId: string, star
         transferDeadlineHours: source.transferDeadlineHours,
         transferMaxTransfers: source.transferMaxTransfers,
         transferAllowReturn: source.transferAllowReturn,
+        qrMode: source.qrMode,
+        manualCheckinByStaff: source.manualCheckinByStaff,
         accessibilityInfo: source.accessibilityInfo,
       },
     });
