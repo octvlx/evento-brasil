@@ -11,6 +11,12 @@ export const BRAND = {
   signature: "Equipe TICKET24",
 } as const;
 
+/**
+ * WhatsApp comercial (atendimento a produtores), só dígitos com DDI 55 + DDD, como o
+ * wa.me espera. Vazio: o botão flutuante não aparece.
+ */
+export const WHATSAPP_SALES_NUMBER = "5516992875413";
+
 /** Cores para lugares sem acesso às variáveis CSS (e-mail, PDF, OG, manifesto). */
 export const BRAND_COLORS = {
   night: "#16121f",

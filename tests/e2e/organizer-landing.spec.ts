@@ -23,3 +23,19 @@ test("painel do organizador no celular: sem a barra do comprador e taxa com rót
   await page.goto("/eventos");
   await expect(page.getByRole("navigation", { name: "Navegação principal" })).toBeVisible();
 });
+
+test("botão flutuante do WhatsApp abre a conversa comercial e não cobre a barra do celular", async ({ page }) => {
+  await page.goto("/publique-seu-evento");
+  const button = page.getByRole("link", { name: "Falar com a TICKET24 no WhatsApp" });
+  await expect(button).toBeVisible();
+  await expect(button).toHaveAttribute("href", /^https:\/\/wa\.me\/5516992875413\?text=Ol%C3%A1!%20Vim%20pelo%20site%20da%20TICKET24/);
+  await expect(button).toHaveAttribute("target", "_blank");
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/whatsapp-desktop.png` });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const nav = page.getByRole("navigation", { name: "Navegação principal" });
+  await expect(nav).toBeVisible();
+  const [b, n] = [await button.boundingBox(), await nav.boundingBox()];
+  expect(b && n && b.y + b.height <= n.y).toBe(true);
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/whatsapp-mobile.png` });
+});
