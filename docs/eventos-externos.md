@@ -125,9 +125,13 @@ afiliados da Sympla, ou um acordo ou feed com a Q2. Com isso, cria-se um adaptad
 - O parser da Duoticket depende do HTML atual da página (rótulos "DATA" e "LOCAL"). Se a
   página mudar, os eventos falham individualmente e aparecem nos erros da execução; nada é
   apagado.
-- A Duoticket não publica horário nem preço no HTML. Os eventos aparecem com "horário não
-  informado" e "preço no site oficial". Alguns produtores escrevem o horário no nome do
-  local, e o texto é mantido como veio.
+- A Duoticket não publica preço nem um campo de horário no HTML. Alguns produtores escrevem
+  a hora no nome do local ("Sonora Garden | 23h"): `splitVenueTime` separa os dois quando há
+  uma única hora, das 6h às 23h59. De madrugada ("01h00") não dá para saber se é a noite da
+  data ou a seguinte: o texto fica como veio e o horário, "não informado". "Em breve" e
+  "a definir" não viram nome de local.
+- A fonte não informa o término: com horário, o evento sai do site 8 h depois do início; sem
+  horário, no fim do dia (`externalEventIsCurrent`).
 - A home da Duoticket mostra cerca de 100 próximos eventos e é a única listagem usada.
 - O DNS é conferido antes da conexão, sem fixar o IP. A lista de hosts limita o alcance.
 - Categorias não são importadas, porque a fonte não informa: com filtro de categoria, os

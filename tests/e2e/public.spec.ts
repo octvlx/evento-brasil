@@ -261,3 +261,53 @@ test("meus pedidos: menu da conta, lista de pedidos anteriores e filtro", async 
     await expect(page).toHaveURL(/\/pedido\//);
   }
 });
+
+test("filtros de /eventos: recolhidos no celular, abertos no computador", async ({ page, isMobile }) => {
+  await page.goto("/eventos?cidade=salvador-ba");
+  const city = page.getByRole("combobox", { name: "Cidade", exact: true });
+  const toggle = page.getByTestId("toggle-filters");
+  if (!isMobile) {
+    await expect(city).toBeVisible();
+    await expect(toggle).toBeHidden();
+    return;
+  }
+  await expect(toggle).toHaveText(/Filtros e ordem \(1\)/);
+  await expect(city).toBeHidden();
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/filtros-fechado.png` });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(city).toHaveValue("salvador-ba");
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/filtros-aberto.png` });
+  await city.selectOption("");
+  await page.getByRole("button", { name: "Filtrar", exact: true }).click();
+  await expect(page).toHaveURL(/cidade=(&|$)/);
+  await expect(city).toBeHidden();
+});
+
+test("home sem cidade escolhida: Perto de você mostra eventos", async ({ page }) => {
+  await page.goto("/");
+  const section = page.locator("section").filter({ has: page.getByRole("heading", { name: /^Perto de você em/ }) });
+  await expect(section.locator("h3").first()).toBeVisible();
+  await expect(section).not.toContainText("Ainda não há eventos");
+  if (process.env.SHOT_DIR) await section.screenshot({ path: `${process.env.SHOT_DIR}/perto-${test.info().project.name}.png` });
+});
+
+test("página do evento só diz que print não passa quando o evento usa QR dinâmico", async ({ page }) => {
+  await page.goto("/eventos?cidade=salvador-ba");
+  const href = await page.getByRole("link", { name: /Axé de Rua/ }).getAttribute("href");
+  const slug = href!.split("/").pop()!;
+  const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+  await client.connect();
+  const badges = page.getByTestId("trust-badges");
+  try {
+    await page.goto(`/eventos/${slug}`);
+    await expect(badges).toContainText("print não passa");
+    await client.query(`UPDATE "Event" SET "qrMode" = 'STATIC' WHERE slug = $1`, [slug]);
+    await page.reload();
+    await expect(badges).toContainText("PDF impresso");
+    await expect(badges).not.toContainText("print não passa");
+  } finally {
+    await client.query(`UPDATE "Event" SET "qrMode" = 'DYNAMIC' WHERE slug = $1`, [slug]);
+    await client.end();
+  }
+});

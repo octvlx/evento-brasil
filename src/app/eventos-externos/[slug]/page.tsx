@@ -16,7 +16,7 @@ import { formatDateLong, formatDateShort, formatTime, timezoneLabel } from "@/li
 import { formatBRL } from "@/lib/money";
 import { SITE_URL } from "@/lib/site";
 import { db } from "@/server/db";
-import { getPublicExternalEvent, isIndexableExternal } from "@/server/services/external-events";
+import { externalEventIsCurrent, getPublicExternalEvent, isIndexableExternal } from "@/server/services/external-events";
 
 // Página de um evento vendido em outra plataforma. Só dados confirmados pela coleta,
 // texto factual próprio (sem copiar descrições de terceiros), fonte visível e saída
@@ -53,7 +53,7 @@ async function Content({ params }: { params: PageProps<"/eventos-externos/[slug]
   const e = await getPublicExternalEvent(db, slug);
   if (!e) notFound();
   const now = new Date();
-  const ended = e.startsAt.getTime() < now.getTime() - 24 * 3600_000;
+  const ended = !externalEventIsCurrent(e, now);
   const cancelled = e.sourceStatus === "CANCELLED";
   const missing = e.sourceStatus === "MISSING";
   const when = e.hasTime ? `${formatDateLong(e.startsAt, e.timezone)}, às ${formatTime(e.startsAt, e.timezone)}` : formatDateLong(e.startsAt, e.timezone);

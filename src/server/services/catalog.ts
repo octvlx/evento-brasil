@@ -400,6 +400,22 @@ export async function listCities(db: Db, opts: { now?: Date } = {}) {
 export const publicCitiesOfRequest = cache((db: Db) => listCities(db));
 export const categoriesOfRequest = cache((db: Db) => listCategories(db));
 
+/** Cidade com mais eventos públicos (próprios e externos); empate pelo slug. null sem eventos. */
+export async function busiestCitySlug(db: Db, now = new Date()): Promise<string | null> {
+  const [native, external] = await Promise.all([
+    db.event.findMany({ where: publicEventWhere(now), select: { cityId: true, venue: { select: { cityId: true } } } }),
+    db.externalEvent.groupBy({ by: ["cityId"], where: { AND: [publicExternalWhere(now), { cityId: { not: null } }] }, _count: { _all: true } }),
+  ]);
+  const count = new Map<string, number>();
+  const add = (id: string | null | undefined, n: number) => id && count.set(id, (count.get(id) ?? 0) + n);
+  for (const e of native) add(e.venue?.cityId ?? e.cityId, 1);
+  for (const g of external) add(g.cityId, g._count._all);
+  if (!count.size) return null;
+  const max = Math.max(...count.values());
+  const top = [...count].filter(([, n]) => n === max).map(([id]) => id);
+  return (await db.city.findFirst({ where: { id: { in: top } }, orderBy: { slug: "asc" }, select: { slug: true } }))?.slug ?? null;
+}
+
 /** Página pública da cidade: null se não houver evento público nela. */
 export async function getPublicCity(db: Db, slug: string, now = new Date()) {
   return db.city.findFirst({ where: { slug, ...cityWithPublicEventsWhere(now) } });

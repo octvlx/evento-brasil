@@ -36,7 +36,7 @@ import {
   titleSimilarity,
 } from "@/server/services/external-events";
 import { adminStats } from "@/server/services/reports";
-import { getPublicCity, listCities, searchEvents } from "@/server/services/catalog";
+import { busiestCitySlug, getPublicCity, listCities, searchEvents } from "@/server/services/catalog";
 import { suggestSearch } from "@/server/services/search";
 import { db, makeEvent, makeOrg, makeUser, resetDb } from "../support/fixtures";
 import { duoEventHtml, duoListingHtml, fakeFetcher } from "../support/external-fixtures";
@@ -649,3 +649,35 @@ describe("destaque em lote no admin", () => {
   });
 });
 
+
+describe("evento com horário extraído do local", () => {
+  it("sai do público 8 h depois do início; sem horário, vale o dia inteiro", async () => {
+    await sources();
+    const admin = await makeUser({ admin: true });
+    await run(site({ "2001": { title: "Festa Com Hora", date: "20/12/2026", venue: "Casa X - 23h" }, "2002": { title: "Festa Sem Hora", date: "20/12/2026" } }));
+    const rows = await db.externalEvent.findMany({ orderBy: { sourceEventId: "asc" } });
+    for (const e of rows) await adminReviewExternalEvent(db, admin, e.id, "PUBLISHED");
+    expect(rows[0]).toMatchObject({ venueName: "Casa X", hasTime: true });
+    expect(rows[0].startsAt.toISOString()).toBe("2026-12-21T02:00:00.000Z");
+
+    const titles = async (iso: string) => (await listPublicExternalEvents(db, {}, new Date(iso))).map((e) => e.title).sort();
+    expect(await titles("2026-12-21T02:30:00Z")).toEqual(["Festa Com Hora", "Festa Sem Hora"]);
+    expect(await titles("2026-12-21T09:30:00Z")).toEqual(["Festa Com Hora"]);
+    expect(await titles("2026-12-21T10:30:00Z")).toEqual([]);
+    const pub = (await getPublicExternalEvent(db, rows[0].slug))!;
+    expect(isIndexableExternal(pub, new Date("2026-12-21T09:30:00Z"))).toBe(true);
+    expect(isIndexableExternal(pub, new Date("2026-12-21T10:30:00Z"))).toBe(false);
+  });
+
+  it("cidade padrão da home: a que tem mais eventos públicos; null sem nenhum", async () => {
+    expect(await busiestCitySlug(db, NOW)).toBeNull();
+    await sources();
+    const admin = await makeUser({ admin: true });
+    const franca = { place: "Franca | São Paulo", date: "20/12/2026" };
+    await run(site({ "2101": { title: "Festa Um", ...franca }, "2102": { title: "Baile Dois", ...franca }, "2103": { title: "Sarau Três", date: "20/12/2026" } }));
+    // Em revisão ainda não conta.
+    expect(await busiestCitySlug(db, NOW)).toBeNull();
+    for (const e of await db.externalEvent.findMany()) await adminReviewExternalEvent(db, admin, e.id, "PUBLISHED");
+    expect(await busiestCitySlug(db, NOW)).toBe("franca-sp");
+  });
+});
