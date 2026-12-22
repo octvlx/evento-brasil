@@ -7,7 +7,7 @@ Mede as campanhas da própria plataforma (Instagram e Facebook) para captar orga
 | Evento | Onde | Como |
 |---|---|---|
 | `PageView` | Página inicial e `/publique-seu-evento` | Pixel no navegador |
-| `Lead` | Formulário "Quer vender ingressos aqui?" enviado | Pixel no navegador |
+| `Lead` | Clique em "Chamar no WhatsApp" na seção "Quer vender ingressos aqui?" | Pixel no navegador |
 | `CompleteRegistration` | Organização criada em `/organizador/cadastro` ou `/organizador/organizacoes/nova` | Conversions API, pelo servidor |
 
 O cadastro sai do servidor porque `/organizador/*` usa a CSP restrita, sem scripts de terceiros (`RESTRICTED_CSP_SOURCES` em `next.config.ts`). O reenvio de cadastro recusado não conta de novo. O `event_id` é `org-<id da organização>`.

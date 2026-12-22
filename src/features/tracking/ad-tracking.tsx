@@ -240,7 +240,7 @@ function ConsentBanner({ children, onChoose }: { children: ReactNode; onChoose: 
 let platformPixel: string | null = null;
 
 /**
- * Evento do Meta Pixel da TICKET24 (ex.: "Lead" no formulário de contato). Sem o pixel
+ * Evento do Meta Pixel da TICKET24 (ex.: "Lead" no botão do WhatsApp). Sem o pixel
  * carregado com o aceite, não faz nada. Vai só para o pixel da plataforma (trackSingle).
  */
 export function trackPlatformEvent(name: "Lead" | "ViewContent") {

@@ -39,3 +39,33 @@ test("botão flutuante do WhatsApp abre a conversa comercial e não cobre a barr
   expect(b && n && b.y + b.height <= n.y).toBe(true);
   if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/whatsapp-mobile.png` });
 });
+
+test("seção \"Quer vender ingressos aqui?\" leva ao WhatsApp, sem formulário", async ({ page }) => {
+  await page.goto("/publique-seu-evento#quero-vender");
+  const section = page.locator("#quero-vender");
+  await expect(section.locator("form")).toHaveCount(0);
+  const button = section.getByRole("link", { name: "Chamar no WhatsApp" });
+  await expect(button).toBeVisible();
+  await expect(button).toHaveAttribute("href", /^https:\/\/wa\.me\/5516992875413\?text=/);
+  await expect(button).toHaveAttribute("target", "_blank");
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/contato-desktop.png` });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await section.scrollIntoViewIfNeeded();
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/contato-mobile.png` });
+});
+
+test("chamada final: \"Criar conta\" fica acima de \"Começar a publicar\" e segue para o cadastro de organizador", async ({ page }) => {
+  await page.goto("/publique-seu-evento");
+  const section = page.locator("section").filter({ has: page.getByRole("heading", { name: "Pronto para publicar?" }) });
+  const signUp = section.getByRole("link", { name: "Criar conta" });
+  const start = section.getByRole("link", { name: "Começar a publicar" });
+  await start.scrollIntoViewIfNeeded();
+  const [a, b] = [await signUp.boundingBox(), await start.boundingBox()];
+  expect(a && b && a.y + a.height <= b.y).toBe(true);
+  if (process.env.SHOT_DIR) await section.screenshot({ path: `${process.env.SHOT_DIR}/final-desktop.png` });
+  await page.setViewportSize({ width: 390, height: 844 });
+  if (process.env.SHOT_DIR) await section.screenshot({ path: `${process.env.SHOT_DIR}/final-mobile.png` });
+  await signUp.click();
+  await expect(page).toHaveURL(/\/registrar\?next=%2Forganizador%2Fcadastro$/);
+  await expect(page.getByRole("heading", { name: "Criar conta" })).toBeVisible();
+});

@@ -21,12 +21,12 @@ import { Skeleton } from "@/components/ui/primitives";
 import { commissionHeadline, computeFees, PROMOTION_NAME, promotionLastDay } from "@/features/fees/policy";
 import { formatDateShort } from "@/lib/datetime";
 import { PayoutSimulator } from "@/features/fees/payout-simulator";
-import { ProducerLeadForm } from "@/features/producer-leads/lead-form";
 import { WhatsAppFloatingButton } from "@/features/producer-leads/whatsapp-button";
+import { WhatsAppContactButton } from "@/features/producer-leads/whatsapp-cta";
 import { OrganizerOriginCapture } from "@/features/producer-leads/origin-capture";
 import { PlatformPixel } from "@/features/tracking/platform-pixel";
 import { BRAND } from "@/lib/brand";
-import { HELP_FOR_ORGANIZERS_HREF, START_PUBLISHING_HREF } from "@/lib/help-links";
+import { HELP_FOR_ORGANIZERS_HREF, SIGN_UP_TO_PUBLISH_HREF, START_PUBLISHING_HREF } from "@/lib/help-links";
 import { formatBRL } from "@/lib/money";
 import { db } from "@/server/db";
 import { getPaymentAdapter } from "@/server/payments";
@@ -256,8 +256,8 @@ export default function PublishEventPage() {
         <h2 id="quero-vender-titulo" className="font-display text-2xl font-extrabold sm:text-3xl">
           Quer vender ingressos aqui? <span className="highlight-lime">Fale com a gente</span>
         </h2>
-        <p className="mb-6 mt-2 text-muted-foreground">Conte um pouco sobre seus eventos e nossa equipe entra em contato para ajudar a migrar ou começar.</p>
-        <ProducerLeadForm />
+        <p className="mb-6 mt-2 text-muted-foreground">Conte um pouco sobre seus eventos pelo WhatsApp e nossa equipe ajuda você a migrar ou começar.</p>
+        <WhatsAppContactButton />
         <OrganizerOriginCapture />
       </section>
 
@@ -269,10 +269,15 @@ export default function PublishEventPage() {
             <h2 className="font-display text-2xl font-extrabold sm:text-3xl">
               Pronto para <span className="text-lime">publicar?</span>
             </h2>
-            <p className="mx-auto mt-2 max-w-xl text-white/80">Comece pelo cadastro da organização. Se você já organiza eventos aqui, o botão leva direto ao seu painel.</p>
-            <Link href={START_PUBLISHING_HREF} className={buttonVariants({ variant: "accent", size: "lg", className: "mt-6" })}>
-              Começar a publicar <ArrowRight aria-hidden />
-            </Link>
+            <p className="mx-auto mt-2 max-w-xl text-white/80">Crie sua conta e cadastre a organização. Se você já organiza eventos aqui, “Começar a publicar” leva direto ao seu painel.</p>
+            <div className="mx-auto mt-6 flex w-fit flex-col gap-3">
+              <Link href={SIGN_UP_TO_PUBLISH_HREF} className={buttonVariants({ variant: "outline", size: "lg", className: "border-white/30 bg-white/10 text-white hover:bg-white/20" })}>
+                <UserPlus aria-hidden /> Criar conta
+              </Link>
+              <Link href={START_PUBLISHING_HREF} className={buttonVariants({ variant: "accent", size: "lg" })}>
+                Começar a publicar <ArrowRight aria-hidden />
+              </Link>
+            </div>
           </div>
         </div>
       </section>
