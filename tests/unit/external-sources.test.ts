@@ -176,6 +176,11 @@ describe("parser da Duoticket", () => {
     ["Casa X às 21h30", "Casa X", "21:30"],
     ["Casa X 19:15", "Casa X", "19:15"],
     ["22h", null, "22:00"],
+    ["Kayak (Kanoah Home Resort) - 21h", "Kayak (Kanoah Home Resort)", "21:00"],
+    ["Casa X (22h)", "Casa X", "22:00"],
+    ["Casa X (às 22h) - Centro", "Casa X - Centro", "22:00"],
+    ["Casa X (Setor A, 22h)", "Casa X (Setor A)", "22:00"],
+    ["Casa X (22h, Setor A)", "Casa X (Setor A)", "22:00"],
     // Na dúvida, o texto fica como veio e o horário continua desconhecido.
     ["Sexto Bar / 01h00", "Sexto Bar / 01h00", null],
     ["Casa X 22h às 05h", "Casa X 22h às 05h", null],
@@ -183,6 +188,7 @@ describe("parser da Duoticket", () => {
     ["Bar 1900", "Bar 1900", null],
     ["Barracão Skate Club", "Barracão Skate Club", null],
     ["Em breve", null, null],
+    ["?", null, null],
   ])("local %j → nome %j e hora %j", (raw, venueName, localTime) => {
     expect(splitVenueTime(raw)).toEqual({ venueName, localTime });
   });
