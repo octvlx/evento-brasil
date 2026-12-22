@@ -37,8 +37,9 @@ async function Content({ params }: { params: Promise<{ eventId: string }> }) {
   const { eventId } = await params;
   const user = await requireUser(`/check-in/${eventId}`);
   let canSeeAllHistory = false;
+  let suspended = false;
   try {
-    ({ canSeeAllHistory } = await resolveCheckinAccess(db, user, eventId));
+    ({ canSeeAllHistory, suspended } = await resolveCheckinAccess(db, user, eventId, { door: true }));
   } catch (err) {
     // 2FA pendente não é perda de acesso: manda ativar (sem apagar a lista do aparelho).
     if (err instanceof AppError && err.code === "MFA_REQUIRED") redirect(MFA_SETUP_PATH);
@@ -51,12 +52,14 @@ async function Content({ params }: { params: Promise<{ eventId: string }> }) {
     () => true,
     () => false,
   );
+  // Relatórios ficam bloqueados com a organização suspensa: sem links para eles.
+  const canSeeReports = canSeeAllHistory && !suspended;
   const opensAt = checkinOpensAt(event);
   const [admitted, total, history, divergences] = await Promise.all([
     db.issuedTicket.count({ where: { eventId, status: "CHECKED_IN" } }),
     db.issuedTicket.count({ where: { eventId, status: { in: ["VALID", "CHECKED_IN"] } } }),
     checkinHistory(db, user, eventId, 15),
-    canSeeAllHistory ? db.ticketCheckin.count({ where: { eventId, divergence: { not: null } } }) : 0,
+    canSeeReports ? db.ticketCheckin.count({ where: { eventId, divergence: { not: null } } }) : 0,
   ]);
   return (
     <>
@@ -83,7 +86,7 @@ async function Content({ params }: { params: Promise<{ eventId: string }> }) {
       <section className="mt-8">
         <div className="mb-2 flex items-center justify-between gap-2">
           <h2 className="text-sm font-bold">Últimas leituras</h2>
-          {canSeeAllHistory && (
+          {canSeeReports && (
             <Link href={`/check-in/${eventId}/historico`} className="text-sm font-semibold text-secondary hover:underline">
               Histórico completo
             </Link>

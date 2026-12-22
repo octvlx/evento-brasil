@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { checkInTicket, checkinHistory } from "@/server/services/checkin";
+import { cancelEvent } from "@/server/services/cancellation";
+import { checkInTicket, checkinHistory, checkinHistoryReport, checkinOfflinePackage, exportCheckinHistory, listOfflineDivergences, searchManualCheckin } from "@/server/services/checkin";
 import { createOrder } from "@/server/services/orders";
 import { applyPaymentSnapshot, startPayment } from "@/server/services/payments";
 import { reconcilePayments } from "@/server/services/reconciliation";
@@ -108,18 +109,39 @@ describe("regressões da revisão independente", () => {
     expect(await applyPaymentSnapshot(db, adapter, snapshot)).toBe("no_change");
   });
 
-  it("suspensão da organização impede leitura e histórico tanto do dono quanto da equipe atribuída", async () => {
+  it("organização suspensa: a portaria continua (dono e equipe atribuída), relatório e exportação não; excluída bloqueia tudo", async () => {
     const { owner, staff, org, event, buyer, items } = await setup();
     const { order } = await buyAndPay(buyer, event.id, items);
     await db.eventStaffAssignment.create({ data: { eventId: event.id, userId: staff.id, assignedById: owner.id } });
     const ticket = await db.issuedTicket.findFirstOrThrow({ where: { orderId: order.id } });
     await db.organization.update({ where: { id: org.id }, data: { status: "SUSPENDED" } });
+    await expect(checkinHistoryReport(db, owner, event.id)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(exportCheckinHistory(db, owner, event.id)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(listOfflineDivergences(db, owner, event.id)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    // Suspensão não dá acesso a quem não tinha.
+    await expect(checkInTicket(db, buyer, event.id, gateQr(ticket))).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+    expect((await searchManualCheckin(db, owner, event.id, ticket.code)).map((t) => t.code)).toEqual([ticket.code]);
+    expect((await checkinOfflinePackage(db, staff, event.id)).tickets.map((t) => t.code)).toContain(ticket.code);
+    expect(await checkInTicket(db, staff, event.id, gateQr(ticket))).toMatchObject({ result: "ADMITTED" });
+    expect(await checkInTicket(db, owner, event.id, gateQr(ticket))).toMatchObject({ result: "DUPLICATE" });
+    expect(await checkinHistory(db, owner, event.id)).toHaveLength(2);
+
+    await db.organization.update({ where: { id: org.id }, data: { deletedAt: new Date() } });
     for (const actor of [owner, staff]) {
       await expect(checkInTicket(db, actor, event.id, gateQr(ticket))).rejects.toMatchObject({ code: "FORBIDDEN" });
       await expect(checkinHistory(db, actor, event.id)).rejects.toMatchObject({ code: "FORBIDDEN" });
     }
-    expect(await db.ticketCheckin.count()).toBe(0);
-    expect(await db.issuedTicket.findUniqueOrThrow({ where: { id: ticket.id } })).toMatchObject({ status: "VALID" });
+  });
+
+  it("organização suspensa com o evento cancelado: a portaria não libera ninguém", async () => {
+    const { owner, org, event, buyer, items } = await setup();
+    const { order } = await buyAndPay(buyer, event.id, items);
+    const ticket = await db.issuedTicket.findFirstOrThrow({ where: { orderId: order.id } });
+    await db.organization.update({ where: { id: org.id }, data: { status: "SUSPENDED" } });
+    await cancelEvent(db, adapter, await makeUser({ admin: true }), event.id, "Fraude", { asAdmin: true });
+    expect((await checkInTicket(db, owner, event.id, gateQr(ticket))).result).not.toBe("ADMITTED");
+    expect(await db.issuedTicket.findUniqueOrThrow({ where: { id: ticket.id } })).toMatchObject({ status: "REVOKED", checkedInAt: null });
   });
 
   it("adaptador indisponível não anuncia métodos nem reserva pedido pago; gratuito continua funcionando", async () => {

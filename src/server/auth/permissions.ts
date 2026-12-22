@@ -102,25 +102,30 @@ export async function assertEventPermission(client: Db | Tx, actor: Actor, event
 /**
  * Acesso ao check-in: OWNER/ADMIN/EVENT_MANAGER da organização dona, ou equipe
  * CHECKIN_STAFF com atribuição explícita ao evento.
+ *
+ * `door`: o que a entrada precisa (leitor, entrada sem QR, lista offline). Vale também com
+ * a organização suspensa: quem já pagou entra enquanto o evento não for cancelado. Relatório
+ * e exportação do histórico não passam `door` e seguem bloqueados na suspensão.
  */
-export async function resolveCheckinAccess(client: Db | Tx, actor: Actor, eventId: string) {
+export async function resolveCheckinAccess(client: Db | Tx, actor: Actor, eventId: string, opts: { door?: boolean } = {}) {
   assertActive(actor);
   const event = await client.event.findUnique({ where: { id: eventId }, select: { id: true, organizationId: true } });
   if (!event) throw forbidden();
   const membership = await client.organizationMember.findUnique({
     where: { organizationId_userId: { organizationId: event.organizationId, userId: actor.id } },
-    select: { role: true, organization: { select: { status: true } } },
+    select: { role: true, organization: { select: { status: true, deletedAt: true } } },
   });
   if (!membership) throw forbidden();
-  if (membership.organization.status === "SUSPENDED") throw forbidden();
+  const suspended = membership.organization.status === "SUSPENDED";
+  if (suspended && (!opts.door || membership.organization.deletedAt)) throw forbidden();
   if (membership.role === "OWNER") assertMfaEnrolled(actor);
-  if (roleHas(membership.role, "checkin:history")) return { event, canSeeAllHistory: true };
+  if (roleHas(membership.role, "checkin:history")) return { event, canSeeAllHistory: true, suspended };
   if (membership.role === "CHECKIN_STAFF") {
     const assigned = await client.eventStaffAssignment.findUnique({
       where: { eventId_userId: { eventId, userId: actor.id } },
       select: { id: true },
     });
-    if (assigned) return { event, canSeeAllHistory: false };
+    if (assigned) return { event, canSeeAllHistory: false, suspended };
   }
   throw forbidden();
 }
