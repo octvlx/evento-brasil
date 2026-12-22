@@ -107,7 +107,7 @@ async function counters(db: Db, eventId: string): Promise<{ admitted: number; to
  * segundos em vez de recontar o evento inteiro em toda leitura (M5 da auditoria de desempenho).
  */
 export async function checkinCounters(db: Db, actor: Actor, eventId: string) {
-  await resolveCheckinAccess(db, actor, eventId);
+  await resolveCheckinAccess(db, actor, eventId, { door: true });
   return counters(db, eventId);
 }
 
@@ -212,7 +212,7 @@ export async function checkInTicket(
 
       // 0. Permissão conferida sob a trava da organização, na mesma transação da entrada.
       await lockOrganizationForCheckin(tx, eventId);
-      await resolveCheckinAccess(tx, actor, eventId);
+      await resolveCheckinAccess(tx, actor, eventId, { door: true });
 
       // 1. Evento (trava compartilhada) e janela de check-in.
       const event = await lockEventForCheckin(tx, eventId);
@@ -370,7 +370,7 @@ const MANUAL_CHECKIN_AUDIT = "checkin.manual_admitted";
  * equipe pode liberar qualquer nome da lista, por isso a liberação é por evento.
  */
 async function assertManualCheckinAccess(client: Db | Tx, actor: Actor, eventId: string, staffAllowed?: boolean) {
-  const { canSeeAllHistory } = await resolveCheckinAccess(client, actor, eventId);
+  const { canSeeAllHistory } = await resolveCheckinAccess(client, actor, eventId, { door: true });
   if (canSeeAllHistory) return;
   const allowed = staffAllowed ?? (await client.event.findUnique({ where: { id: eventId }, select: { manualCheckinByStaff: true } }))?.manualCheckinByStaff;
   if (!allowed) throw new AppError("FORBIDDEN", "A entrada sem QR não foi liberada para a equipe de portaria neste evento.");
@@ -634,7 +634,7 @@ async function offlineTicketPage(db: Db, eventId: string, cursor: string | null,
  * página (OFFLINE_PAGE_SIZE ingressos); o resto vem por `checkinOfflinePackagePage`.
  */
 export async function checkinOfflinePackage(db: Db, actor: Actor, eventId: string, now = new Date(), pageSize = OFFLINE_PAGE_SIZE): Promise<OfflinePackageStart> {
-  await resolveCheckinAccess(db, actor, eventId);
+  await resolveCheckinAccess(db, actor, eventId, { door: true });
   const { opensAt, staticAccepted } = await offlineEventOpensAt(db, eventId, now);
   const [first, total] = await Promise.all([offlineTicketPage(db, eventId, null, pageSize), db.issuedTicket.count({ where: { eventId } })]);
   const validUntil = new Date(now.getTime() + OFFLINE_PACKAGE_TTL_MS);
@@ -666,7 +666,7 @@ export async function checkinOfflinePackage(db: Db, actor: Actor, eventId: strin
  */
 export async function checkinOfflinePackagePage(db: Db, actor: Actor, eventId: string, cursor: unknown, now = new Date(), pageSize = OFFLINE_PAGE_SIZE): Promise<OfflinePackagePage> {
   if (typeof cursor !== "string" || !cursor || cursor.length > 64) throw new AppError("VALIDATION", "Página da lista inválida.");
-  await resolveCheckinAccess(db, actor, eventId);
+  await resolveCheckinAccess(db, actor, eventId, { door: true });
   await offlineEventOpensAt(db, eventId, now);
   return offlineTicketPage(db, eventId, cursor, pageSize);
 }
@@ -697,7 +697,7 @@ export interface OfflineSyncItem {
  * conta uma entrada; a outra volta como conflito para a portaria conferir.
  */
 export async function syncOfflineCheckins(db: Db, actor: Actor, eventId: string, raw: unknown, now = new Date()): Promise<{ items: OfflineSyncItem[]; counters: { admitted: number; total: number } }> {
-  await resolveCheckinAccess(db, actor, eventId);
+  await resolveCheckinAccess(db, actor, eventId, { door: true });
   if (!Array.isArray(raw) || raw.length === 0) throw new AppError("VALIDATION", "Nenhuma leitura para sincronizar.");
   if (raw.length > OFFLINE_SYNC_MAX) throw new AppError("VALIDATION", `Envie no máximo ${OFFLINE_SYNC_MAX} leituras por vez.`);
   const results = new Set<string>(Object.keys(MESSAGES));
@@ -732,8 +732,9 @@ async function offlinePackageWindows(db: Db, actorId: string, eventId: string, n
   });
 }
 
+/** Últimas leituras, na tela do leitor. O histórico completo é `checkinHistoryReport`. */
 export async function checkinHistory(db: Db, actor: Actor, eventId: string, limit = 50) {
-  const { canSeeAllHistory } = await resolveCheckinAccess(db, actor, eventId);
+  const { canSeeAllHistory } = await resolveCheckinAccess(db, actor, eventId, { door: true });
   return db.ticketCheckin.findMany({
     where: { eventId, ...(canSeeAllHistory ? {} : { scannedById: actor.id }) },
     include: { ticket: { select: { code: true, holderName: true } }, scannedBy: { select: { name: true } } },

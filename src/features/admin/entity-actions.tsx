@@ -89,7 +89,7 @@ export function OrganizationAdminActions({ o }: { o: { id: string; status: Organ
       {o.status === "APPROVED" && (
         <>
           <AdminActionButton label={o.autoPublishEvents ? "Exigir moderação" : "Publicação automática"} action={autoPublishAction.bind(null, o.id, !o.autoPublishEvents)} />
-          <AdminActionButton label="Suspender" variant="destructive" askReason="Motivo da suspensão" reasonRequired action={suspendOrganizationAction.bind(null, o.id, true)} />
+          <AdminActionButton label="Suspender" variant="destructive" askReason="Motivo da suspensão (as vendas param; a portaria continua até você cancelar o evento)" reasonRequired action={suspendOrganizationAction.bind(null, o.id, true)} />
         </>
       )}
       {o.status === "SUSPENDED" && <AdminActionButton label="Reativar" action={suspendOrganizationAction.bind(null, o.id, false)} confirm="Reativar a organização?" />}
