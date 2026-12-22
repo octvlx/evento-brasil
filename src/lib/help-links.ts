@@ -7,6 +7,9 @@ export const PUBLISH_EVENT_INFO_HREF = "/publique-seu-evento";
 /** "Começar a publicar": cadastro de organizador (pede login e volta; quem já organiza vai para o painel). */
 export const START_PUBLISHING_HREF = "/organizador/cadastro";
 
+/** "Criar conta" de quem quer publicar: depois do cadastro, segue para o de organizador. */
+export const SIGN_UP_TO_PUBLISH_HREF = `/registrar?next=${encodeURIComponent(START_PUBLISHING_HREF)}`;
+
 /** Painel do organizador (pede login). */
 export const ORGANIZER_DASHBOARD_HREF = "/organizador";
 

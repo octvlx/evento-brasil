@@ -9,7 +9,7 @@ export const PRIVACY_POLICY: LegalDocument = {
   title: "Política de privacidade",
   version: "1.1",
   path: "/privacidade",
-  updatedAt: "2026-12-11",
+  updatedAt: "2026-12-22",
   sections: [
     {
       title: "1. Quem trata seus dados",
@@ -65,7 +65,7 @@ export const PRIVACY_POLICY: LegalDocument = {
             "Mercado Pago: dados do pedido necessários ao pagamento e ao reembolso. O Mercado Pago trata os dados de pagamento sob a política de privacidade dele.",
             "Google: quando você escolhe entrar com Google, e Apple ou Google, quando você adiciona o ingresso à carteira digital.",
             "Meta (Facebook e Instagram) e Google (Analytics e Ads), só se você aceitar os cookies de medição num evento cujo organizador os configurou: recebem os cookies e identificadores do navegador deles, o endereço da página visitada (sem os dados do pagamento: o site tira da barra de endereços tudo o que não é código de campanha antes de carregar essas ferramentas), o evento, o valor e o código do pedido. Não enviamos seu nome, e-mail, telefone ou CPF, e desligamos a coleta automática do Meta (cliques e textos da página). Meta e Google tratam esses dados sob as políticas de privacidade deles, e o organizador vê os resultados nas contas de anúncio dele.",
-            "Meta (Facebook e Instagram), só se você aceitar o aviso de cookies da TICKET24 na página inicial ou na Publique seu evento: recebe os cookies e identificadores do navegador dela, o endereço da página (só com os códigos de campanha e o código do clique no anúncio) e, quando você envia o formulário de contato ou cadastra uma organização, o aviso de que isso aconteceu. No cadastro de organização, o aviso sai do nosso servidor, com o endereço IP e o tipo de navegador. Não enviamos seu nome, e-mail, telefone, CPF ou CNPJ, e desligamos a coleta automática do Meta. O Meta trata esses dados sob a política de privacidade dele.",
+            "Meta (Facebook e Instagram), só se você aceitar o aviso de cookies da TICKET24 na página inicial ou na Publique seu evento: recebe os cookies e identificadores do navegador dela, o endereço da página (só com os códigos de campanha e o código do clique no anúncio) e, quando você toca no botão de contato pelo WhatsApp ou cadastra uma organização, o aviso de que isso aconteceu. No cadastro de organização, o aviso sai do nosso servidor, com o endereço IP e o tipo de navegador. Não enviamos seu nome, e-mail, telefone, CPF ou CNPJ, e desligamos a coleta automática do Meta. O Meta trata esses dados sob a política de privacidade dele.",
             "ViaCEP: somente o CEP digitado, para sugerir o endereço.",
             "Fornecedores de infraestrutura: hospedagem do site, banco de dados, armazenamento de arquivos e envio de e-mails, que tratam os dados por nossa conta e sob nossas instruções.",
             "Autoridades: quando a lei ou uma ordem judicial exigir.",
