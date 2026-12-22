@@ -399,7 +399,7 @@ async function EventContent({ params }: { params: Promise<{ slug: string }> }) {
             {!ended && <AdTracking ids={{ metaPixelId: event.metaPixelId, ga4MeasurementId: event.ga4MeasurementId, googleAdsTag: event.googleAdsTag }} stage={{ kind: "view", eventId: event.id, valueCents: minTotal }} organizationId={event.organizationId} />}
             </div>
             {!ended && (
-              // Só o que vale de fato: as formas de pagamento ativas e o QR dinâmico na entrada.
+              // Só o que vale de fato: as formas de pagamento ativas e o QR que este evento aceita.
               <ul className="grid gap-2 border-t border-dashed border-border bg-muted/50 px-5 py-4 text-xs text-muted-foreground" data-testid="trust-badges">
                 <li className="flex items-center gap-2">
                   <ShieldCheck className="size-4 shrink-0 text-success" aria-hidden /> Venda oficial pela {BRAND.name}, com pagamento seguro
@@ -411,7 +411,8 @@ async function EventContent({ params }: { params: Promise<{ slug: string }> }) {
                   </li>
                 )}
                 <li className="flex items-center gap-2">
-                  <QrCode className="size-4 shrink-0 text-secondary" aria-hidden /> QR Code dinâmico na entrada: print não passa
+                  <QrCode className="size-4 shrink-0 text-secondary" aria-hidden />
+                  {event.qrMode === "STATIC" ? "Entrada com o ingresso no celular ou o PDF impresso" : "QR Code dinâmico na entrada: print não passa"}
                 </li>
               </ul>
             )}

@@ -6,7 +6,7 @@ import type { DiscoveredEvent, ExternalEventInput, ExternalSourceAdapter } from 
 // - robots.txt permite tudo, exceto /validador/;
 // - a home lista os próximos eventos em HTML (links "evento/{id}/{nome}");
 // - a página do evento traz, em HTML, o título, "DATA" (dd/mm/aaaa, sem horário) e
-//   "LOCAL" (nome do local e "Cidade | Estado");
+//   "LOCAL" (nome do local, às vezes com a hora junto, e "Cidade | Estado");
 // - preço e lotes são carregados por JavaScript de endpoints internos: não usamos;
 // - termos: proíbem copiar marcas, logotipos, interface e software. Não coletamos imagem,
 //   descrição nem marca; só dados factuais e a URL.
@@ -49,6 +49,27 @@ function valueAfter(lines: string[], label: RegExp, take = 1): string[] {
   return i < 0 ? [] : lines.slice(i + 1, i + 1 + take);
 }
 
+const HOUR = /(^|[\s\-–—|/,(])(\d{1,2})(?:h(\d{2})?|:(\d{2}))(?:rs|s)?(?=$|[\s\-–—|/,)])/gi;
+const EDGE = /^[\s\-–—|/,()]+|[\s\-–—|/,()]+$/g;
+
+/**
+ * Os produtores escrevem a hora no nome do local ("Sonora Garden | 23h"). Separa os dois
+ * só quando não há dúvida: uma única hora, das 6h às 23h59. De madrugada ("01h00") não dá
+ * para saber se é a noite da data informada ou a seguinte; aí o texto fica como veio.
+ * "Em breve" e "a definir" não são locais.
+ */
+export function splitVenueTime(raw: string): { venueName: string | null; localTime: string | null } {
+  const name = (s: string) => (/^(em breve|a definir|local a definir)$/i.test(s) ? null : s || null);
+  const hits = [...raw.matchAll(HOUR)];
+  const [hit] = hits;
+  const hour = hit ? Number(hit[2]) : NaN;
+  const minute = hit ? (hit[3] ?? hit[4] ?? "00") : "00";
+  if (hits.length !== 1 || !(hour >= 6 && hour <= 23) || Number(minute) > 59) return { venueName: name(raw), localTime: null };
+  const before = raw.slice(0, hit.index).replace(EDGE, "").replace(/\s+(às|as|a partir das)$/i, "").replace(EDGE, "");
+  const after = raw.slice(hit.index + hit[0].length).replace(EDGE, "");
+  return { venueName: name([before, after].filter(Boolean).join(" - ")), localTime: `${String(hour).padStart(2, "0")}:${minute}` };
+}
+
 export function parseDuoticketEvent(html: string, d: DiscoveredEvent): ExternalEventInput {
   const lines = htmlToLines(html);
 
@@ -63,10 +84,10 @@ export function parseDuoticketEvent(html: string, d: DiscoveredEvent): ExternalE
   const check = new Date(`${localDate}T00:00:00Z`);
   if (Number.isNaN(check.getTime()) || check.toISOString().slice(0, 10) !== localDate) throw new Error("Data inválida.");
 
-  // Horário só se a página trouxer um rótulo explícito com HH:MM (hoje a Duoticket não traz).
+  // Rótulo explícito com HH:MM tem prioridade (hoje a Duoticket não traz); sem ele, a hora do local.
   const [timeLine] = valueAfter(lines, /^(HOR[ÁA]RIO|IN[ÍI]CIO|ABERTURA)$/i);
   const tm = /^(\d{1,2})[:h](\d{2})/i.exec(timeLine ?? "");
-  const localTime = tm && Number(tm[1]) < 24 && Number(tm[2]) < 60 ? `${tm[1].padStart(2, "0")}:${tm[2]}` : null;
+  const labelTime = tm && Number(tm[1]) < 24 && Number(tm[2]) < 60 ? `${tm[1].padStart(2, "0")}:${tm[2]}` : null;
 
   const [venueLine, placeLine] = valueAfter(lines, /^LOCAL$/i, 2);
   let venueName: string | null = venueLine ? cleanText(venueLine, 200) : null;
@@ -85,6 +106,8 @@ export function parseDuoticketEvent(html: string, d: DiscoveredEvent): ExternalE
     state = STATE_BY_NAME.get(normalize(only[2])) ?? null;
   }
 
+  const venue = splitVenueTime(venueName ?? "");
+
   // Cancelamento só quando a página diz explicitamente.
   const head = lines.slice(0, 80).join(" ");
   const cancelled = /\bevento\s+cancelado\b/i.test(head);
@@ -94,8 +117,8 @@ export function parseDuoticketEvent(html: string, d: DiscoveredEvent): ExternalE
     sourceUrl: d.url,
     title,
     localDate,
-    localTime,
-    venueName,
+    localTime: labelTime ?? venue.localTime,
+    venueName: venue.venueName,
     cityName,
     state,
     categoryName: null,

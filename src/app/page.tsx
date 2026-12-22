@@ -26,6 +26,7 @@ import { recommendedEvents } from "@/server/services/catalog";
 import { FEATURED_INITIAL, featuredList, featuredSlides } from "@/features/home/featured";
 import { moreFeaturedSlides } from "@/features/home/actions";
 import {
+  cachedBusiestCitySlug,
   cachedCategories,
   cachedEventsInCity,
   cachedExternalEventsInCity,
@@ -131,7 +132,7 @@ export default function HomePage() {
         <div className="grid gap-4 sm:grid-cols-3">
           {[
             { icon: Zap, title: "PIX na hora", text: "Pague com PIX ou cartão e receba o ingresso assim que o pagamento é confirmado." },
-            { icon: QrCode, title: "QR Code dinâmico", text: "O código do ingresso muda o tempo todo no seu celular, e print não entra. Mais proteção contra cambismo e golpes." },
+            { icon: QrCode, title: "QR Code dinâmico", text: "O código do ingresso muda o tempo todo no seu celular: mais proteção contra cambismo e golpes. Alguns eventos também aceitam o PDF; a página do evento informa." },
             { icon: ShieldCheck, title: "Compra transparente", text: "Taxas exibidas antes do pagamento e política de reembolso clara em cada evento." },
           ].map(({ icon: Icon, title, text }) => (
             <div key={title} className="rounded-2xl border border-border bg-card p-5 shadow-card">
@@ -228,16 +229,23 @@ const nearbyData = cache(async () => {
   await connection();
   // Só slug com cara de slug vira chave do cache compartilhado (cookie é do visitante).
   const city = slug && /^[a-z0-9-]{1,120}$/.test(slug) ? await cachedPublicCity(slug) : null;
-  const target = city ?? (await cachedPublicCity("sao-paulo-sp"));
+  // Sem cidade escolhida: a que tem mais eventos no ar (não usa o IP: a política de
+  // privacidade só prevê localização quando a pessoa toca em "Usar minha localização").
+  const busiest = city ? null : await cachedBusiestCitySlug();
+  const target = city ?? (busiest ? await cachedPublicCity(busiest) : null);
   if (!target) return { city, target, fromLocation, events: [], external: [] };
   const skip = await featuredShown();
   // Busca a mais o que pode ser pulado, para a seção não ficar menor por causa do carrossel.
-  const events = without(await cachedEventsInCity(target.slug, NEARBY_MAX + skip.native.size), skip.native, NEARBY_MAX);
+  const cityEvents = await cachedEventsInCity(target.slug, NEARBY_MAX + skip.native.size);
+  const events = without(cityEvents, skip.native, NEARBY_MAX);
   // Completa com eventos externos publicados da cidade (cidade só com externos não aparece vazia).
-  const external =
-    events.length < NEARBY_MAX
-      ? without(await cachedExternalEventsInCity(target.id, NEARBY_MAX - events.length + skip.external.size), skip.external, NEARBY_MAX - events.length)
-      : [];
+  const cityExternal = events.length < NEARBY_MAX ? await cachedExternalEventsInCity(target.id, NEARBY_MAX - events.length + skip.external.size) : [];
+  const external = without(cityExternal, skip.external, NEARBY_MAX - events.length);
+  // Tudo o que a cidade tem já está no carrossel: repete aqui em vez de dizer que não há eventos.
+  if (!events.length && !external.length) {
+    const repeated = cityEvents.slice(0, NEARBY_MAX);
+    return { city, target, fromLocation, events: repeated, external: cityExternal.slice(0, NEARBY_MAX - repeated.length) };
+  }
   return { city, target, fromLocation, events, external };
 });
 

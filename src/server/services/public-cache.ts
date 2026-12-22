@@ -15,7 +15,7 @@
 import "server-only";
 import { cacheLife } from "next/cache";
 import { db } from "../db";
-import { eventsInCity, featuredEvents, featuredOrganizers, getPublicCity, listCategories, weekendEvents } from "./catalog";
+import { busiestCitySlug, eventsInCity, featuredEvents, featuredOrganizers, getPublicCity, listCategories, weekendEvents } from "./catalog";
 import { currentPlatformCommissionRule } from "./commission";
 import { featuredExternalEvents, listPublicExternalEvents } from "./external-events";
 
@@ -61,6 +61,12 @@ async function cachedPublicCityRemote(slug: string) {
   return getPublicCity(db, slug);
 }
 
+async function cachedBusiestCitySlugRemote() {
+  "use cache: remote";
+  cacheLife("minutes");
+  return busiestCitySlug(db);
+}
+
 async function cachedFeaturedOrganizersRemote() {
   "use cache: remote";
   cacheLife("minutes");
@@ -87,6 +93,7 @@ export const cachedEventsInCity = bypass ? (citySlug: string, limit: number) => 
 export const cachedExternalEventsInCity = bypass ? (cityId: string, take: number) => listPublicExternalEvents(db, { cityId, take }) : cachedExternalEventsInCityRemote;
 export const cachedWeekendEvents = bypass ? (limit: number) => weekendEvents(db, limit) : cachedWeekendEventsRemote;
 export const cachedWeekendExternalEvents = bypass ? (take: number) => listPublicExternalEvents(db, { date: "fim-de-semana", take }) : cachedWeekendExternalEventsRemote;
+export const cachedBusiestCitySlug = bypass ? () => busiestCitySlug(db) : cachedBusiestCitySlugRemote;
 export const cachedPublicCity = bypass ? (slug: string) => getPublicCity(db, slug) : cachedPublicCityRemote;
 export const cachedFeaturedOrganizers = bypass ? () => featuredOrganizers(db) : cachedFeaturedOrganizersRemote;
 export const cachedCategories = bypass ? () => listCategories(db) : cachedCategoriesRemote;

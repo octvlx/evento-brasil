@@ -3,7 +3,7 @@ import { LogoMark, Wordmark } from "./logo";
 
 // O que a plataforma de fato faz (nada de números ou promessas que não existem).
 const PERKS = [
-  { icon: QrCode, title: "QR Code dinâmico", text: "O código muda o tempo todo: print ou PDF não passam na portaria." },
+  { icon: QrCode, title: "QR Code dinâmico", text: "O código muda o tempo todo no celular. Alguns eventos também aceitam o PDF." },
   { icon: Zap, title: "PIX na hora", text: "Pagou, o ingresso aparece na hora em Meus ingressos." },
   { icon: ShieldCheck, title: "Compra segura", text: "Pagamento processado pelo Mercado Pago." },
 ] as const;

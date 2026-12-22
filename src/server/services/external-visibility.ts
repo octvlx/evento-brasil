@@ -5,12 +5,24 @@ import { zonedDateKey, zonedLocalToUtc } from "@/lib/datetime";
 // pela busca (sugestões e resultados), pelos destaques e pelas páginas. Fica num módulo
 // leve para o catálogo não depender do serviço de importação.
 
+const HOUR_MS = 3600_000;
+/** Sem horário (gravado à meia-noite local): o dia inteiro. Com horário: 8 h a partir do início. */
+const VISIBLE_MS = { withTime: 8 * HOUR_MS, dateOnly: 24 * HOUR_MS };
+
+/** O evento ainda está dentro da janela pública (a fonte não informa o término). */
+export function externalEventIsCurrent(e: { startsAt: Date; hasTime: boolean }, now = new Date()): boolean {
+  return e.startsAt.getTime() > now.getTime() - (e.hasTime ? VISIBLE_MS.withTime : VISIBLE_MS.dateOnly);
+}
+
 /** Publicado, visto na última coleta (não ausente, não cancelado), não terminado e de fonte autorizada. */
 export const publicExternalWhere = (now = new Date()): Prisma.ExternalEventWhereInput => ({
   review: "PUBLISHED",
   sourceStatus: "ACTIVE",
-  // Sem horário: vale até o fim do dia local (margem de 24 h a partir da meia-noite).
-  startsAt: { gt: new Date(now.getTime() - 24 * 3600_000) },
+  // Mesma janela de externalEventIsCurrent.
+  OR: [
+    { hasTime: false, startsAt: { gt: new Date(now.getTime() - VISIBLE_MS.dateOnly) } },
+    { hasTime: true, startsAt: { gt: new Date(now.getTime() - VISIBLE_MS.withTime) } },
+  ],
   source: { status: { not: "NEEDS_AUTHORIZATION" } },
 });
 

@@ -14,6 +14,7 @@ import { SmartEventSearch } from "@/components/site/smart-event-search";
 import { cityLabel } from "@/lib/search-query";
 import { categoriesOfRequest, customDateRange, publicCitiesOfRequest, searchEvents, type DateFilter, type PriceFilter, type SortOrder } from "@/server/services/catalog";
 import { CUSTOM_PERIOD, DateFilterField } from "@/components/site/date-filter-field";
+import { FiltersForm } from "@/components/site/filters-form";
 import { planSearch, type SearchPlan } from "@/server/services/search";
 import { DEFAULT_OG_IMAGE } from "@/lib/site";
 import { UFS } from "@/lib/br";
@@ -66,7 +67,7 @@ export default function EventsPage({ searchParams }: PageProps<"/eventos">) {
       <Suspense fallback={<div className="mt-4 h-12 rounded-xl bg-muted md:hidden" />}>
         <SmartEventSearch variant="page" label="Buscar eventos, artistas, cidades ou locais" className="mt-4 md:hidden" />
       </Suspense>
-      <Suspense fallback={<div className="mt-6 h-24 rounded-2xl bg-muted" />}>
+      <Suspense fallback={<div className="mt-4 h-11 rounded-xl bg-muted sm:mt-6 sm:h-24 sm:rounded-2xl" />}>
         <Filters searchParams={searchParams as Promise<Search>} />
       </Suspense>
       <div className="mt-8">
@@ -86,9 +87,11 @@ async function Filters({ searchParams }: { searchParams: Promise<Search> }) {
   await connection();
   // Mesma leitura de cidades e categorias que planSearch usa (uma vez por requisição).
   const [cities, categories, plan] = await Promise.all([publicCitiesOfRequest(db), categoriesOfRequest(db), planSearch(db, sp.q, sp.cidade || undefined)]);
+  const period = customDateRange(sp.de, sp.ate);
+  const active = [plan.city?.slug ?? sp.cidade, sp.categoria, period ? CUSTOM_PERIOD : pick(sp.data, DATE_OPTIONS), pick(sp.preco, PRICE_OPTIONS), pick(sp.ordem, SORT_OPTIONS)].filter(Boolean).length;
   return (
     // O texto da busca vem do campo inteligente; aqui ele só acompanha os filtros.
-    <form aria-label="Filtros" className="mt-6 grid gap-3 rounded-2xl border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-[1.3fr_1.2fr_1.1fr_1.1fr_1.1fr_auto]">
+    <FiltersForm active={active}>
       {sp.q && <input type="hidden" name="q" value={sp.q} />}
       <Select name="cidade" defaultValue={plan.city?.slug ?? sp.cidade ?? ""} aria-label="Cidade">
         <option value="">Todas as cidades</option>
@@ -115,7 +118,7 @@ async function Filters({ searchParams }: { searchParams: Promise<Search> }) {
       </Select>
       <DateFilterField
         options={DATE_OPTIONS}
-        defaultValue={customDateRange(sp.de, sp.ate) ? CUSTOM_PERIOD : (pick(sp.data, DATE_OPTIONS) ?? "")}
+        defaultValue={period ? CUSTOM_PERIOD : (pick(sp.data, DATE_OPTIONS) ?? "")}
         de={sp.de}
         ate={sp.ate}
       />
@@ -137,7 +140,7 @@ async function Filters({ searchParams }: { searchParams: Promise<Search> }) {
       <button className={buttonVariants({ variant: "secondary" })}>
         <SlidersHorizontal aria-hidden /> Filtrar
       </button>
-    </form>
+    </FiltersForm>
   );
 }
 

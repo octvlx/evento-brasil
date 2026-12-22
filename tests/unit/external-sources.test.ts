@@ -1,7 +1,7 @@
 // Eventos externos: coleta segura (hosts autorizados, redes privadas, tamanho, tentativas)
 // e o parser da Duoticket, só com amostras locais.
 import { describe, expect, it, vi } from "vitest";
-import { parseDuoticketEvent, parseDuoticketListing } from "@/server/external/adapters/duoticket";
+import { parseDuoticketEvent, parseDuoticketListing, splitVenueTime } from "@/server/external/adapters/duoticket";
 import { assertFetchableUrl, isBlockedAddress, pinnedHttpsFetch, publicOnlyLookup, safeFetchHtml } from "@/server/external/safe-fetch";
 import { cleanText, htmlToLines } from "@/server/external/text";
 import { duoEventHtml, duoListingHtml } from "../support/external-fixtures";
@@ -167,6 +167,31 @@ describe("parser da Duoticket", () => {
     expect(e.localTime).toBe("22:30");
     expect(e.cancelled).toBe(true);
     expect(e).toMatchObject({ cityName: "Manaus", state: "AM" });
+  });
+
+  it.each([
+    ["Hotel Fazenda Gabro - 20h", "Hotel Fazenda Gabro", "20:00"],
+    ["Sonora Garden | 23h", "Sonora Garden", "23:00"],
+    ["Beach Pub HRT 22h - Sacramento/Represa de Rifaina", "Beach Pub HRT - Sacramento/Represa de Rifaina", "22:00"],
+    ["Casa X às 21h30", "Casa X", "21:30"],
+    ["Casa X 19:15", "Casa X", "19:15"],
+    ["22h", null, "22:00"],
+    // Na dúvida, o texto fica como veio e o horário continua desconhecido.
+    ["Sexto Bar / 01h00", "Sexto Bar / 01h00", null],
+    ["Casa X 22h às 05h", "Casa X 22h às 05h", null],
+    ["Posto 24h", "Posto 24h", null],
+    ["Bar 1900", "Bar 1900", null],
+    ["Barracão Skate Club", "Barracão Skate Club", null],
+    ["Em breve", null, null],
+  ])("local %j → nome %j e hora %j", (raw, venueName, localTime) => {
+    expect(splitVenueTime(raw)).toEqual({ venueName, localTime });
+  });
+
+  it("usa a hora do local, mas o rótulo explícito tem prioridade", () => {
+    const d = { sourceEventId: "14", url: "https://duoticket.com.br/evento/14/x" };
+    const base = { title: "Noite", date: "31/01/2027", venue: "Casa X - 20h" };
+    expect(parseDuoticketEvent(duoEventHtml(base), d)).toMatchObject({ venueName: "Casa X", localTime: "20:00" });
+    expect(parseDuoticketEvent(duoEventHtml({ ...base, time: "21h30" }), d)).toMatchObject({ venueName: "Casa X", localTime: "21:30" });
   });
 
   it("recusa página sem data ou com data impossível", () => {

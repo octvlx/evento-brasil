@@ -15,7 +15,7 @@ import { ExternalFetchError, safeFetchHtml } from "../external/safe-fetch";
 import type { ExternalEventInput, ExternalSourceAdapter, Fetcher } from "../external/types";
 import { importCoverImage, previewCover, storeUploadedCover } from "../external/cover";
 import { resolveCityFromIbge } from "./cities";
-import { externalEventIsPast, externalTodayStart, publicExternalWhere } from "./external-visibility";
+import { externalEventIsCurrent, externalEventIsPast, externalTodayStart, publicExternalWhere } from "./external-visibility";
 import { dateFilterRange, type DateFilter, type PriceFilter } from "./catalog";
 
 // Descoberta de eventos externos: importação idempotente por fonte, revisão antes de
@@ -679,7 +679,7 @@ export async function adminDeleteExternalEvent(db: Db, admin: Actor, eventId: st
 // Público
 // ---------------------------------------------------------------------------
 
-export { publicExternalWhere };
+export { externalEventIsCurrent, publicExternalWhere };
 
 export interface ExternalListFilter {
   cityId?: string;
@@ -775,8 +775,8 @@ export async function getPublicExternalEvent(db: Db, slug: string) {
 }
 
 /** Conteúdo suficiente para indexar: publicado, ativo, futuro, com cidade e UF. */
-export function isIndexableExternal(e: Pick<ExternalEvent, "review" | "sourceStatus" | "startsAt" | "cityName" | "state">, now = new Date()) {
-  return e.review === "PUBLISHED" && e.sourceStatus === "ACTIVE" && e.startsAt.getTime() > now.getTime() - 24 * 3600_000 && !!e.cityName && !!e.state;
+export function isIndexableExternal(e: Pick<ExternalEvent, "review" | "sourceStatus" | "startsAt" | "hasTime" | "cityName" | "state">, now = new Date()) {
+  return e.review === "PUBLISHED" && e.sourceStatus === "ACTIVE" && externalEventIsCurrent(e, now) && !!e.cityName && !!e.state;
 }
 
 export async function listExternalSitemapEntries(db: Db, now = new Date()) {
