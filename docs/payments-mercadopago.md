@@ -310,7 +310,11 @@ Identificadores de uma compra pelo Checkout Pro:
 
 Um checkout pode ter vários pagamentos, por exemplo um cartão recusado seguido de
 saldo aprovado. O pagamento aprovado substitui o recusado na tentativa. Um segundo
-pagamento aprovado vira `duplicate_payment`, com auditoria e reembolso manual.
+pagamento aprovado vira `duplicate_payment`, com auditoria e reembolso manual,
+também quando o primeiro já foi reembolsado ou contestado.
+
+Organização suspensa não cria cobrança nova, mas consulta, confirmação e estorno do que
+já vendeu continuam usando a conta conectada (`getMercadoPagoAccessToken`, `newCharge`).
 
 Caminhos de confirmação (todos passam por `applyPaymentSnapshot`, idempotente e sob
 trava do pedido; nenhum confia nos parâmetros `status=approved` do redirect):

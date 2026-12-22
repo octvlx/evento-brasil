@@ -129,13 +129,19 @@ export async function finishConnection(db: Db, actor: Actor, cookie: string, sta
     return "connected" as const;
   }, { maxWait: 5000, timeout: 20000 });
 }
-/** Server-only capability. Resolve organization from the trusted order, never a browser parameter. */
-export async function getMercadoPagoAccessToken(db: Db, organizationId: string) {
+/**
+ * Server-only capability. Resolve organization from the trusted order, never a browser parameter.
+ *
+ * `newCharge`: só organização aprovada cobra. Consultar, confirmar e estornar o que já foi
+ * vendido continua valendo com a organização suspensa: é justamente quando o admin cancela
+ * os eventos e precisa devolver o dinheiro.
+ */
+export async function getMercadoPagoAccessToken(db: Db, organizationId: string, opts: { newCharge?: boolean } = {}) {
   const outcome = await db.$transaction(async tx => {
     await lock(tx, organizationId);
     const org = await tx.organization.findUnique({ where: { id: organizationId }, select: { status: true } });
     const account = await tx.mercadoPagoAccount.findUnique({ where: { organizationId } });
-    if (org?.status !== "APPROVED" || !account || account.revokedAt) throw failure();
+    if (!org || (opts.newCharge && org.status !== "APPROVED") || !account || account.revokedAt) throw failure();
     if (account.tokenExpiresAt.getTime() > Date.now() + 60000) return { token: unseal(account.accessTokenEncrypted) };
     try {
       const tokens = await requestTokens({ grant_type: "refresh_token", refresh_token: unseal(account.refreshTokenEncrypted) });
@@ -214,9 +220,10 @@ export async function disconnectMercadoPago(db: Db, actor: Actor, organizationId
   }, { maxWait: 15000, timeout: 20000 });
 }
 
+/** Só consulta (aviso do provedor pela conta recebedora): vale também com a organização suspensa. */
 export async function getMercadoPagoAccessTokenForUser(db: Db, mercadoPagoUserId: string) {
   const account = await db.mercadoPagoAccount.findFirst({
-    where: { mercadoPagoUserId, revokedAt: null, organization: { status: "APPROVED" } },
+    where: { mercadoPagoUserId, revokedAt: null },
     select: { organizationId: true },
   });
   if (!account) throw failure();

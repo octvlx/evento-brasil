@@ -68,11 +68,14 @@ fica em `REFUND_PENDING` e o reembolso em `FAILED`, **nunca em silêncio**:
    estornado: a tentativa seguinte usa `<chave>:r<n>`. O provedor guarda a
    resposta de uma chave (Mercado Pago: 24 h), então reenviar a mesma chave
    depois de uma recusa repetia a recusa mesmo com a causa resolvida (caso real
-   de 20/11/2026: cause 2031, saldo do vendedor reposto). Antes de usar chave
-   nova, `providerRefundState` confere no provedor o total estornado: se o
+   de 20/11/2026: cause 2031, saldo do vendedor reposto). Antes de qualquer
+   nova tentativa (recusa, falha incerta ou `PROCESSING` interrompido),
+   `settledAtProvider` confere no provedor o total estornado: se o
    estorno já aconteceu, confirma sem pedir outro; se o total não bate, bloqueia
    (`PROVIDER_STATE_MISMATCH`, decisão do admin). Falhas incertas (timeout, 5xx,
-   409) mantêm a chave, e nunca se estorna duas vezes. A nota guarda só o HTTP e
+   409) mantêm a chave; como ela vence, é a consulta que impede estornar em dobro.
+   Estorno já aceito e pendente no provedor (`providerRefundId`) não é pedido de
+   novo: se demorar, vira o alerta `REFUND_STUCK_PROCESSING`. A nota guarda só o HTTP e
    os códigos de causa, nunca a mensagem do provedor; a cause 2031 vira "saldo
    insuficiente na conta Mercado Pago do organizador". `REFUND_RETRY_POLICY`: até 4
    tentativas no total, esperando 5 min, 30 min e 2 h após a 1ª, 2ª e 3ª falha.
