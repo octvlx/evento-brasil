@@ -560,7 +560,7 @@ export async function processRefund(db: Db, adapter: PaymentProviderAdapter, ref
     include: { payment: true, order: { select: { organizationId: true } } },
   });
   if (!refund || !["REQUESTED", "FAILED"].includes(refund.status)) return refund;
-  const claimed = await db.refund.updateMany({ where: { id: refundId, status: { in: ["REQUESTED", "FAILED"] } }, data: { status: "PROCESSING" } });
+  const claimed = await db.refund.updateMany({ where: { id: refundId, status: { in: ["REQUESTED", "FAILED"] } }, data: { status: "PROCESSING", providerRefundId: null } });
   if (!claimed.count) return refund;
 
   if (await blockedByChargeback(db, refund)) return db.refund.findUnique({ where: { id: refundId } });
@@ -578,27 +578,10 @@ export async function processRefund(db: Db, adapter: PaymentProviderAdapter, ref
     await db.$transaction((tx) => confirmRefundTxWithLocks(tx, refundId), TX_OPTIONS);
     return db.refund.findUnique({ where: { id: refundId } });
   }
-  const { key, rotated } = await refundAttemptKey(db, refund);
-  if (rotated) {
-    // Chave nova só depois de confirmar no provedor que este estorno não aconteceu.
-    let state: ProviderRefundState;
-    try {
-      state = await providerRefundState(db, adapter, { ...refund, payment: refund.payment });
-    } catch (err) {
-      await recordRefundFailure(db, refund, "PROVIDER_ERROR", `Erro ao consultar o provedor antes de nova tentativa: ${String(err).slice(0, 300)}`);
-      return db.refund.findUnique({ where: { id: refundId } });
-    }
-    if (state === "REFUNDED") {
-      await db.$transaction((tx) => confirmRefundTxWithLocks(tx, refundId), TX_OPTIONS);
-      await audit(db, { organizationId: refund.order.organizationId, action: "refund.found_refunded_before_retry", entityType: "Refund", entityId: refundId, metadata: { orderId: refund.orderId } });
-      financeLog("warn", "refund.found_refunded_before_retry", { orderId: refund.orderId, refundId }, {});
-      return db.refund.findUnique({ where: { id: refundId } });
-    }
-    if (state === "MISMATCH") {
-      await recordRefundFailure(db, refund, "PROVIDER_STATE_MISMATCH", "o total estornado no provedor não bate com os reembolsos do pedido: exige análise manual.");
-      return db.refund.findUnique({ where: { id: refundId } });
-    }
-  }
+  const { key, attempts } = await refundAttemptKey(db, refund);
+  // Depois de qualquer falha, confere no provedor antes de pedir de novo: uma falha incerta
+  // pode ter estornado, e o provedor só reconhece a repetição da chave por um prazo.
+  if (attempts && (await settledAtProvider(db, adapter, { ...refund, payment: refund.payment }))) return db.refund.findUnique({ where: { id: refundId } });
   try {
     const result = await adapter.refundPayment({
       providerPaymentId: refund.payment.providerPaymentId,
@@ -665,18 +648,16 @@ function rejectionMessage(err: ProviderRejectedError) {
  * repetiria a recusa mesmo com a causa resolvida (ex.: saldo reposto). Cada recusa
  * definitiva — HTTP 400/422 ou estorno criado e rejeitado — "gasta" a chave e a próxima
  * tentativa usa outra. Falhas incertas (timeout, 5xx, 409) mantêm a chave, para o
- * provedor reconhecer a repetição e nunca estornar duas vezes.
+ * provedor reconhecer a repetição. `attempts` conta todas as falhas: com alguma, o provedor
+ * é consultado antes do novo pedido (`settledAtProvider`).
  */
 async function refundAttemptKey(client: Db | Tx, refund: { id: string; idempotencyKey: string }) {
-  const rejections = await client.auditLog.count({
-    where: {
-      entityType: "Refund",
-      entityId: refund.id,
-      action: ATTEMPT_FAILED,
-      OR: DEFINITIVE_REJECTIONS.map((kind) => ({ metadata: { path: ["kind"], equals: kind } })),
-    },
-  });
-  return { key: rejections ? `${refund.idempotencyKey}:r${rejections}` : refund.idempotencyKey, rotated: rejections > 0 };
+  const failed = { entityType: "Refund", entityId: refund.id, action: ATTEMPT_FAILED };
+  const [attempts, rejections] = await Promise.all([
+    client.auditLog.count({ where: failed }),
+    client.auditLog.count({ where: { ...failed, OR: DEFINITIVE_REJECTIONS.map((kind) => ({ metadata: { path: ["kind"], equals: kind } })) } }),
+  ]);
+  return { key: rejections ? `${refund.idempotencyKey}:r${rejections}` : refund.idempotencyKey, attempts };
 }
 
 type ProviderRefundState = "REFUNDED" | "NOT_REFUNDED" | "MISMATCH";
@@ -696,6 +677,34 @@ async function providerRefundState(
   return "MISMATCH";
 }
 
+/**
+ * Consulta o provedor antes de repetir um estorno que pode já ter acontecido. `true` = não
+ * pedir de novo: já estornado (confirmado aqui), total que não bate (vai para o admin) ou
+ * consulta que falhou (conta como tentativa). `false` = nada estornado, pode pedir.
+ */
+async function settledAtProvider(
+  db: Db,
+  adapter: PaymentProviderAdapter,
+  refund: Parameters<typeof providerRefundState>[2],
+): Promise<boolean> {
+  let state: ProviderRefundState;
+  try {
+    state = await providerRefundState(db, adapter, refund);
+  } catch (err) {
+    await recordRefundFailure(db, refund, "PROVIDER_ERROR", `Erro ao consultar o provedor antes de nova tentativa: ${String(err).slice(0, 300)}`);
+    return true;
+  }
+  if (state === "NOT_REFUNDED") return false;
+  if (state === "MISMATCH") {
+    await recordRefundFailure(db, refund, "PROVIDER_STATE_MISMATCH", "o total estornado no provedor não bate com os reembolsos do pedido: exige análise manual.");
+    return true;
+  }
+  await db.$transaction((tx) => confirmRefundTxWithLocks(tx, refund.id), TX_OPTIONS);
+  await audit(db, { organizationId: refund.order.organizationId, action: "refund.found_refunded_before_retry", entityType: "Refund", entityId: refund.id, metadata: { orderId: refund.orderId } });
+  financeLog("warn", "refund.found_refunded_before_retry", { orderId: refund.orderId, refundId: refund.id }, {});
+  return true;
+}
+
 // ───────────────────────────── Política para reembolso FAILED ─────────────────────────────
 //
 // Ao solicitar o reembolso os ingressos já são revogados (ver createRefundRequest).
@@ -704,8 +713,8 @@ async function providerRefundState(
 //   1. cada falha é registrada (auditoria `refund.attempt_failed` + log com o id do pedido);
 //   2. a manutenção (cron) reprocessa automaticamente até `maxAutomaticAttempts`
 //      tentativas, com espera crescente. A chave de idempotência só muda depois de
-//      uma recusa definitiva, e só após confirmar no provedor que o estorno não
-//      aconteceu (`refundAttemptKey`, `providerRefundState`);
+//      uma recusa definitiva. Toda nova tentativa só sai após confirmar no provedor
+//      que o estorno não aconteceu (`refundAttemptKey`, `settledAtProvider`);
 //   3. esgotadas as tentativas (ou bloqueio por estorno acima do pago / total no
 //      provedor que não bate), o reembolso
 //      fica aguardando decisão do admin: reprocessar (`adminRetryRefund`) ou
@@ -1016,6 +1025,11 @@ export async function resumeRefund(db: Db, adapter: PaymentProviderAdapter, refu
     await db.$transaction((tx) => confirmRefundTxWithLocks(tx, refundId), TX_OPTIONS);
     return "SUCCEEDED";
   }
+  // Interrompido no meio: o estorno pode já ter acontecido.
+  if (await settledAtProvider(db, adapter, { ...refund, payment: refund.payment })) return (await db.refund.findUnique({ where: { id: refundId }, select: { status: true } }))?.status ?? null;
+  // O provedor já aceitou este estorno e ainda o processa: pedir de novo não traz novidade e,
+  // vencido o prazo da chave, criaria outro. Demora vira o alerta REFUND_STUCK_PROCESSING.
+  if (refund.providerRefundId) return refund.status;
   // A mesma chave da tentativa interrompida: o provedor reconhece a repetição.
   const { key } = await refundAttemptKey(db, refund);
   let result;

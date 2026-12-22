@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { AppError } from "@/server/errors";
 import { ProviderRejectedError, type PaymentProviderAdapter } from "@/server/payments/types";
 import { checkFinancialInvariants } from "@/server/services/reconciliation";
-import { adminRefundOrder, adminRetryRefund, refundRetryStates } from "@/server/services/refunds";
+import { adminRefundOrder, adminRetryRefund, refundRetryStates, resumeRefund } from "@/server/services/refunds";
 import { adapter, buyAndPay, db, makeEvent, makeOrg, makeUser, resetDb } from "../support/fixtures";
 
 beforeEach(resetDb);
@@ -83,7 +83,7 @@ describe("chave de idempotência nas retentativas de estorno", () => {
     expect(await checkFinancialInvariants(db)).toEqual([]);
   });
 
-  it("falha incerta (timeout, 5xx) mantém a mesma chave e não consulta antes", async () => {
+  it("falha incerta (timeout, 5xx) mantém a mesma chave, depois de conferir o provedor", async () => {
     const { order, admin } = await setup();
     const p = scripted(["uncertain", "pass"]);
     const failed = await adminRefundOrder(db, p.adapter, admin, order.id, "Pedido do comprador");
@@ -92,7 +92,48 @@ describe("chave de idempotência nas retentativas de estorno", () => {
     const retried = await adminRetryRefund(db, p.adapter, admin, failed.id, "Nova tentativa");
     expect(retried.status).toBe("SUCCEEDED");
     expect(p.keys).toEqual([failed.idempotencyKey, failed.idempotencyKey]);
-    expect(p.lookupsBefore).toEqual([0, 0]);
+    expect(p.lookupsBefore).toEqual([0, 1]);
+  });
+
+  it("parcial estornado com a resposta perdida: a nova tentativa confirma sem estornar em dobro", async () => {
+    const owner = await makeUser();
+    const event = await makeEvent(await makeOrg(owner), { tickets: [{ priceCents: 10000, quantityTotal: 10 }] });
+    const { order, payment } = await buyAndPay(await makeUser(), event.id, [{ ticketTypeId: event.ticketTypes[0].id, quantity: 2 }]);
+    const admin = await makeUser({ admin: true });
+    const ticket = await db.issuedTicket.findFirstOrThrow({ where: { orderId: order.id } });
+    let requests = 0;
+    const lossy = Object.create(adapter) as PaymentProviderAdapter;
+    // Estorna de fato, mas a resposta se perde; a chave já não é reconhecida (prazo vencido).
+    lossy.refundPayment = async (input) => {
+      requests++;
+      await adapter.refundPayment({ ...input, idempotencyKey: `${input.idempotencyKey}:${requests}` });
+      throw new AppError("PROVIDER_ERROR", "timeout");
+    };
+    const failed = await adminRefundOrder(db, lossy, admin, order.id, "Um ingresso", [ticket.id]);
+    expect(failed.status).toBe("FAILED");
+
+    expect((await adminRetryRefund(db, lossy, admin, failed.id, "De novo")).status).toBe("SUCCEEDED");
+    expect(requests).toBe(1);
+    expect((await db.simulatedProviderPayment.findUniqueOrThrow({ where: { id: payment.providerPaymentId! } })).refundedCents).toBe(10000);
+    expect(await checkFinancialInvariants(db)).toEqual([]);
+  });
+
+  it("estorno aceito e ainda pendente no provedor: a reconciliação não pede outro e confirma quando concluir", async () => {
+    const { order, payment, admin } = await setup();
+    let requests = 0;
+    const slow = Object.create(adapter) as PaymentProviderAdapter;
+    slow.refundPayment = async () => {
+      requests++;
+      return { providerRefundId: "pendente", status: "PENDING" };
+    };
+    const refund = await adminRefundOrder(db, slow, admin, order.id, "Pedido do comprador");
+    expect(await resumeRefund(db, slow, refund.id)).toBe("PROCESSING");
+    expect(requests).toBe(1);
+
+    await db.simulatedProviderPayment.update({ where: { id: payment.providerPaymentId! }, data: { state: "REFUNDED", refundedCents: 10000 } });
+    expect(await resumeRefund(db, slow, refund.id)).toBe("SUCCEEDED");
+    expect(requests).toBe(1);
+    expect(await checkFinancialInvariants(db)).toEqual([]);
   });
 
   it("total estornado no provedor que não bate: não pede estorno e espera o admin", async () => {

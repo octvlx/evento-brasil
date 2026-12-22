@@ -103,7 +103,7 @@ export function checkoutMaxInstallments() {
  */
 export async function sellerCheckoutReadiness(db: Db, organizationId: string): Promise<{ pix: boolean; card: boolean } | null> {
   try {
-    const token = await getMercadoPagoAccessToken(db, organizationId);
+    const token = await getMercadoPagoAccessToken(db, organizationId, { newCharge: true });
     const methods = methodsSchema.safeParse(await requestJson("/v1/payment_methods", token));
     if (!methods.success) return null;
     return {
@@ -363,7 +363,7 @@ export class MercadoPagoAdapter implements PaymentProviderAdapter {
     // Verificações prévias: nada aqui pode criar cobrança, então uma recusa é definitiva.
     let accessToken: string;
     try {
-      accessToken = await getMercadoPagoAccessToken(this.db, input.marketplace.organizationId);
+      accessToken = await getMercadoPagoAccessToken(this.db, input.marketplace.organizationId, { newCharge: true });
     } catch {
       providerDiagnostic("seller_account_unavailable", {});
       throw new PaymentNotStartedError(

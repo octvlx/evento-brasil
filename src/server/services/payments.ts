@@ -435,7 +435,8 @@ export async function applyPaymentSnapshot(db: Db, adapter: PaymentProviderAdapt
           await markPayment({ status: "PAID", paidAt: now });
         }
         if (["PAID", "REFUND_PENDING", "REFUNDED", "DISPUTED"].includes(order.status)) {
-          const paidByOther = await tx.payment.count({ where: { orderId: order.id, status: "PAID", NOT: { id: payment.id } } });
+          // Também conta o que já foi devolvido ou contestado: o pedido foi pago por outra cobrança.
+          const paidByOther = await tx.payment.count({ where: { orderId: order.id, status: { in: ["PAID", "REFUNDED", "DISPUTED", "CHARGED_BACK"] }, NOT: { id: payment.id } } });
           if (!wasPaid && paidByOther > 0) {
             // Segundo pagamento para o mesmo pedido: sinaliza para reembolso manual.
             await markPayment({ failureReason: DUPLICATE_PAYMENT_FLAG });
