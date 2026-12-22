@@ -60,9 +60,8 @@ export function PayoutSimulator({
   const buyerPays = rule.bearer === "BUYER";
 
   return (
-    <div className="mt-4 rounded-2xl border border-border bg-card p-6 shadow-card" data-testid="payout-simulator">
-      <h3 className="font-display text-xl font-extrabold">Simule quanto você recebe</h3>
-      <p className="mt-1 text-sm text-muted-foreground">Digite o preço do ingresso e quantos espera vender. A conta usa a comissão padrão atual, a mesma do checkout.</p>
+    <div data-testid="payout-simulator">
+      <p className="text-sm text-muted-foreground">Digite o preço do ingresso e quantos espera vender. A conta usa a comissão padrão atual, a mesma do checkout.</p>
       <div className="mt-5 grid gap-6 lg:grid-cols-[minmax(0,20rem)_1fr]">
         <div className="space-y-4">
           <div>
