@@ -50,24 +50,33 @@ function valueAfter(lines: string[], label: RegExp, take = 1): string[] {
 }
 
 const HOUR = /(^|[\s\-–—|/,(])(\d{1,2})(?:h(\d{2})?|:(\d{2}))(?:rs|s)?(?=$|[\s\-–—|/,)])/gi;
-const EDGE = /^[\s\-–—|/,()]+|[\s\-–—|/,()]+$/g;
+const EDGE = /^[\s\-–—|/,]+|[\s\-–—|/,]+$/g;
 
 /**
  * Os produtores escrevem a hora no nome do local ("Sonora Garden | 23h"). Separa os dois
  * só quando não há dúvida: uma única hora, das 6h às 23h59. De madrugada ("01h00") não dá
  * para saber se é a noite da data informada ou a seguinte; aí o texto fica como veio.
- * "Em breve" e "a definir" não são locais.
+ * "Em breve", "a definir" e texto sem letra nem número ("?") não são locais.
  */
 export function splitVenueTime(raw: string): { venueName: string | null; localTime: string | null } {
-  const name = (s: string) => (/^(em breve|a definir|local a definir)$/i.test(s) ? null : s || null);
+  const name = (s: string) => (/^(em breve|a definir|local a definir)$/i.test(s) || !/[\p{L}\p{N}]/u.test(s) ? null : s);
   const hits = [...raw.matchAll(HOUR)];
   const [hit] = hits;
   const hour = hit ? Number(hit[2]) : NaN;
   const minute = hit ? (hit[3] ?? hit[4] ?? "00") : "00";
   if (hits.length !== 1 || !(hour >= 6 && hour <= 23) || Number(minute) > 59) return { venueName: name(raw), localTime: null };
-  const before = raw.slice(0, hit.index).replace(EDGE, "").replace(/\s+(às|as|a partir das)$/i, "").replace(EDGE, "");
+  // hit[1] é o separador antes da hora (pode ser o "(" de "Casa X (22h)"): fica no texto.
+  const before = (raw.slice(0, hit.index) + hit[1]).replace(/(^|[\s(])(às|as|a partir das)\s*$/i, "$1").replace(EDGE, "");
   const after = raw.slice(hit.index + hit[0].length).replace(EDGE, "");
-  return { venueName: name([before, after].filter(Boolean).join(" - ")), localTime: `${String(hour).padStart(2, "0")}:${minute}` };
+  // Junta as partes sem deixar "()" vazio nem traço encostado no parêntese.
+  const joined = [before, after]
+    .filter(Boolean)
+    .join(" - ")
+    .replace(/\s*\( - \)/, "")
+    .replace("( - ", "(")
+    .replace(" - )", ")")
+    .replace(EDGE, "");
+  return { venueName: name(joined), localTime: `${String(hour).padStart(2, "0")}:${minute}` };
 }
 
 export function parseDuoticketEvent(html: string, d: DiscoveredEvent): ExternalEventInput {
