@@ -3,6 +3,7 @@ import { ArrowRight } from "lucide-react";
 import { CANCEL_HELP_HREF, HELP_FOR_ORGANIZERS_HREF, PUBLISH_EVENT_INFO_HREF } from "@/lib/help-links";
 import { BRAND } from "@/lib/brand";
 import { Logo } from "./logo";
+import { PublishEventLink } from "./publish-event-link";
 import { ConsentPreferencesButton } from "@/features/tracking/ad-tracking";
 import { getPaymentAdapter } from "@/server/payments";
 
@@ -25,12 +26,11 @@ export function SiteFooter() {
               <p className="font-display text-lg font-extrabold sm:text-xl">Vai produzir um evento?</p>
               <p className="mt-1 text-sm text-white/70">Publique na {BRAND.name}, venda com PIX e cartão e controle a entrada com QR Code.</p>
             </div>
-            <Link
-              href={PUBLISH_EVENT_INFO_HREF}
+            <PublishEventLink
               className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-full bg-lime px-5 text-sm font-bold text-night transition hover:shadow-glow-lime focus-visible:outline-lime"
             >
               Publique seu evento <ArrowRight className="size-4" aria-hidden />
-            </Link>
+            </PublishEventLink>
           </div>
 
           <div className="mt-10 grid grid-cols-2 gap-x-6 gap-y-10 lg:grid-cols-[1.4fr_repeat(4,1fr)]">
