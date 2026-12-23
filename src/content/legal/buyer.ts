@@ -7,9 +7,9 @@ import type { LegalDocument } from "./types";
 export const BUYER_TERMS: LegalDocument = {
   kind: "BUYER",
   title: "Termos de uso",
-  version: "1.1",
+  version: "1.2",
   path: "/termos",
-  updatedAt: "2026-11-27",
+  updatedAt: "2026-12-23",
   sections: [
     {
       title: "1. Quem somos e o que estes termos regulam",
@@ -49,14 +49,14 @@ export const BUYER_TERMS: LegalDocument = {
       blocks: [
         "Desde o anúncio, mostramos o valor total de cada ingresso com a taxa de serviço discriminada. O valor cobrado é o calculado por nossos servidores no momento da compra, com o detalhamento no resumo do pedido antes do pagamento.",
         "A taxa de serviço remunera a intermediação da TICKET24. Ela pode ter uma parte percentual e uma parte fixa por ingresso. Na meia-entrada, a parte percentual incide sobre o valor da meia e a parte fixa é cobrada inteira. Ingressos gratuitos e cortesias não têm taxa.",
-        "Ao iniciar o pagamento, os ingressos ficam reservados por tempo limitado, indicado na tela com uma contagem regressiva, e o preço fica congelado nesse período. Se o pagamento não for confirmado até o fim da reserva, o pedido expira e os ingressos voltam a ficar disponíveis.",
+        "Ao iniciar o pagamento, os ingressos ficam reservados por tempo limitado, indicado na tela com uma contagem regressiva, e o preço fica congelado nesse período. Ao gerar o código PIX, esse prazo é estendido, quando necessário, para acompanhar a validade do código, e a contagem na tela é atualizada. Se o pagamento não for confirmado até o fim da reserva, o pedido expira e os ingressos voltam a ficar disponíveis.",
         "Pode haver limite de ingressos por pedido e por conta em cada evento, informado na página do evento.",
       ],
     },
     {
       title: "5. Pagamento",
       blocks: [
-        "Os pagamentos são processados pelo Mercado Pago, por PIX ou cartão, no ambiente do próprio Mercado Pago. A TICKET24 não recebe nem guarda os dados do seu cartão.",
+        "Os pagamentos são processados pelo Mercado Pago, por PIX ou cartão. No PIX, o QR code e o código copia e cola aparecem no próprio site da TICKET24, e você paga pelo aplicativo do seu banco. No cartão, o pagamento é feito no ambiente do próprio Mercado Pago: a TICKET24 não recebe nem guarda os dados do seu cartão.",
         "O pedido só é confirmado, e os ingressos só são emitidos, quando o Mercado Pago confirma o pagamento. Uma tela de \"pagamento em análise\" não significa compra concluída.",
         "Podemos recusar ou cancelar pedidos com indícios de fraude, uso de robôs ou violação destes termos. Se houver cobrança, o valor é devolvido integralmente.",
       ],
