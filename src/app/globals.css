@@ -1,4 +1,6 @@
-@import "tailwindcss";
+/* source: procura classes só em src/. Sem isto, o Turbopack vigia o projeto inteiro, inclusive
+   .claude/worktrees (cada um com seu node_modules), e o "npm run dev" trava sem memória. */
+@import "tailwindcss" source("..");
 
 /* TICKET24 — tokens de design ("a cidade à noite, com a luz acesa").
    Tinta escura dá confiança (texto, botões principais, áreas de pagamento);
