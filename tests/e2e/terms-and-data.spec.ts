@@ -25,9 +25,7 @@ test("cadastro exige termos e privacidade, grava o aceite e a conta baixa os pr√
     await page.getByLabel("Nome", { exact: true }).fill("Pessoa");
     await page.getByLabel("Sobrenome", { exact: true }).fill("Termos Teste");
     await page.getByLabel("E-mail", { exact: true }).fill(email);
-    await page.getByLabel("Confirmar e-mail", { exact: true }).fill(email);
     await page.getByLabel("Senha", { exact: true }).fill("Cadastro#E2e2468");
-    await page.getByLabel("Confirmar senha", { exact: true }).fill("Cadastro#E2e2468");
     const terms = page.getByRole("checkbox", { name: /termos de uso/ });
     const privacy = page.getByRole("checkbox", { name: /pol√≠tica de privacidade/ });
     // Links para os textos ao lado de cada aceite.

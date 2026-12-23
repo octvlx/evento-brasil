@@ -5,9 +5,7 @@ const base = {
   firstName: "Ana",
   lastName: "Lima",
   email: "ana@test.local",
-  confirmEmail: "ana@test.local",
   password: "Lua-Cheia#Sobre7Mares",
-  confirmPassword: "Lua-Cheia#Sobre7Mares",
   acceptTerms: true as const,
   acceptPrivacy: true as const,
 };

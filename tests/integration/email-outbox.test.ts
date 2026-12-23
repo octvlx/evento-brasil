@@ -278,7 +278,7 @@ it("queues a hashed verification proof atomically with minimal signup", async ()
     firstName: "Pessoa",
     lastName: "Teste",
     email: "signup@test.local",
-    confirmEmail: "signup@test.local", password: "Ingresso#Forte91", confirmPassword: "Ingresso#Forte91",
+    password: "Ingresso#Forte91",
     acceptTerms: true,
     acceptPrivacy: true,
   });

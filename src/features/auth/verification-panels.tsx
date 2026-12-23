@@ -65,7 +65,7 @@ export function EmailConfirmationPanel({
           : token
             ? "Confirme o e-mail associado ao link recebido. Essa confirmação não troca a conta conectada."
             : email
-              ? `Confirme o acesso a ${email} para continuar sua compra. Seu carrinho permanece salvo.`
+              ? `Confirme o acesso a ${email} para continuar. Se havia ingressos no carrinho, eles seguem salvos.`
               : "Confirme seu e-mail pelo link recebido. Depois, entre na sua conta para continuar."}
       </p>
       {token && !alreadyVerified && (
@@ -126,6 +126,14 @@ export function EmailConfirmationPanel({
       >
         {email ? "Voltar e continuar" : "Entrar e continuar"}
       </a>
+      {email && !alreadyVerified && !token && (
+        <p className="text-sm text-muted-foreground">
+          E-mail errado?{" "}
+          <Link href={`/registrar?next=${encodeURIComponent(next)}`} className="text-secondary underline">
+            Criar a conta de novo
+          </Link>
+        </p>
+      )}
     </div>
   );
 }

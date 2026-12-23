@@ -12,9 +12,7 @@ test("email recovery: console verification, reset, session revocation and safe l
   await page.getByLabel("Nome", { exact: true }).fill("Pessoa");
   await page.getByLabel("Sobrenome", { exact: true }).fill("Email");
   await page.getByLabel("E-mail", { exact: true }).fill(email);
-  await page.getByLabel("Confirmar e-mail", { exact: true }).fill(email);
   await page.getByLabel("Senha", { exact: true }).fill("Cadastro#E2e2468");
-  await page.getByLabel("Confirmar senha", { exact: true }).fill("Cadastro#E2e2468");
   await acceptSignupTerms(page);
   await page.getByRole("button", { name: "Criar conta", exact: true }).click();
   await page.waitForURL(/\/confirmar-email/);
