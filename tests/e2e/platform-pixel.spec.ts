@@ -55,3 +55,14 @@ test.describe("Meta Pixel da TICKET24", () => {
     expect(requested).toEqual([]);
   });
 });
+
+test("celular: o aviso de cookies é baixo e não cobre a oferta nem o cadastro", async ({ page }) => {
+  test.skip(!PIXEL, "Defina META_PIXEL_ID para testar o Pixel da plataforma.");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/publique-seu-evento");
+  const banner = await page.getByTestId("consent-banner").boundingBox();
+  const signUp = await page.getByRole("main").getByRole("link", { name: "Criar conta grátis" }).first().boundingBox();
+  expect(banner && signUp && signUp.y + signUp.height <= banner.y).toBe(true);
+  expect(banner!.height).toBeLessThan(140);
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/m-cookies.png` });
+});

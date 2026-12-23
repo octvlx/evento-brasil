@@ -215,15 +215,15 @@ export function AdTracking({ ids, stage, organizationId }: { ids: AdTrackingIds;
 
 function ConsentBanner({ children, onChoose }: { children: ReactNode; onChoose: (c: ConsentChoice) => void }) {
   return (
-    <div role="region" aria-label="Aviso de cookies" className="fixed inset-x-0 bottom-0 z-50 p-3 sm:p-4" data-testid="consent-banner">
-      <div className="mx-auto flex max-w-3xl flex-col gap-3 rounded-2xl border border-border bg-card p-4 shadow-lg sm:flex-row sm:items-center">
-        <p className="text-sm">
+    <div role="region" aria-label="Aviso de cookies" className="fixed inset-x-0 bottom-0 z-50 p-2 sm:p-4" data-testid="consent-banner">
+      <div className="mx-auto flex max-w-3xl flex-col gap-2 rounded-2xl border border-border bg-card p-3 shadow-lg sm:gap-3 sm:p-4 sm:flex-row sm:items-center">
+        <p className="text-xs sm:text-sm">
           {children}{" "}
           <Link href="/privacidade" className="font-semibold text-secondary underline">
             Saiba mais
           </Link>
         </p>
-        <div className="flex shrink-0 gap-2">
+        <div className="flex shrink-0 gap-2 max-sm:[&>button]:flex-1">
           <Button type="button" variant="outline" size="sm" onClick={() => onChoose("recusado")}>
             Recusar
           </Button>
@@ -265,8 +265,7 @@ export function PlatformAdTracking({ pixelId }: { pixelId: string }) {
   if (consent !== null) return null;
   return (
     <ConsentBanner onChoose={(c) => writeConsent(PLATFORM_CONSENT_ID, c)}>
-      A TICKET24 usa o Meta Pixel (Facebook e Instagram) nesta página para medir os próprios anúncios. Ele grava cookies no seu navegador e não recebe seu
-      nome, e-mail ou CPF.
+      A TICKET24 usa o Meta Pixel (cookies do Facebook e Instagram) para medir os próprios anúncios. Ele não recebe seu nome, e-mail ou CPF.
     </ConsentBanner>
   );
 }
