@@ -1,8 +1,9 @@
 import Link from "next/link";
-import { ExternalLink, MapPin } from "lucide-react";
-import { eventDateStub, formatDateLong, formatEventDateTime } from "@/lib/datetime";
+import { CalendarDays, ExternalLink, MapPin } from "lucide-react";
+import { eventCardDate, formatDateLong, formatEventDateTime } from "@/lib/datetime";
 import { formatBRL } from "@/lib/money";
 import { cn } from "@/lib/utils";
+import { CARD_GRID } from "./event-card";
 import { EventCover } from "./event-cover";
 
 export interface ExternalEventCardData {
@@ -22,60 +23,49 @@ export interface ExternalEventCardData {
 }
 
 /**
- * Card de evento vendido em outra plataforma. Da família do card nativo, sempre com
- * "Evento externo" e a fonte. `outbound`: nos destaques, o card leva direto ao link
+ * Card de evento vendido em outra plataforma. Da família do card nativo; a
+ * fonte aparece uma vez só, no rodapé. `outbound`: nos destaques, o card leva direto ao link
  * externo do evento (pela saída /ir, que conta o clique e só vai à URL original).
  */
-export function ExternalEventCard({ event, className, outbound, imageSizes }: { event: ExternalEventCardData; className?: string; outbound?: boolean; imageSizes?: string }) {
-  const stub = eventDateStub(event.startsAt, event.timezone);
+export function ExternalEventCard({ event, className, outbound, priority, imageSizes }: { event: ExternalEventCardData; className?: string; outbound?: boolean; priority?: boolean; imageSizes?: string }) {
   const place = [event.venueName, event.cityName && `${event.cityName}${event.state ? ` – ${event.state}` : ""}`].filter(Boolean).join(" · ");
   // Sem preço informado pela fonte o card não diz nada (o botão já leva ao site oficial).
   const price = event.priceStatus === "FREE" ? "Gratuito" : event.priceStatus === "PAID" && event.minPriceCents ? `A partir de ${formatBRL(event.minPriceCents)}` : null;
-  // Sem horário: o dia da semana por extenso ("Quinta-feira") em vez de "QUI · horário no site".
-  const weekdayLong = new Intl.DateTimeFormat("pt-BR", { timeZone: event.timezone, weekday: "long" }).format(event.startsAt);
   const cardClass = cn(
-    "group relative flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-card transition duration-300 hover:-translate-y-1 hover:shadow-lift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 motion-reduce:hover:translate-y-0",
+    "group @container relative flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-card transition duration-300 hover:-translate-y-1 hover:shadow-lift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 motion-reduce:hover:translate-y-0",
     className,
   );
   const body = (
     <>
-      <div className={cn("relative overflow-hidden", event.coverImageUrl ? "aspect-[16/10] bg-night" : "bg-hero")}>
+      {/* Cartaz inteiro e sem nada por cima: a arte costuma trazer o nome e a data. */}
+      <div className={cn("relative aspect-square overflow-hidden", event.coverImageUrl ? "bg-night" : "bg-hero")}>
         {event.coverImageUrl ? (
-          <>
-            {/* Cartaz inteiro (a arte costuma ter texto): sem corte, com fundo desfocado. */}
-            <EventCover src={event.coverImageUrl} alt="" sizes={imageSizes} fit="poster" className="transition duration-500 group-hover:scale-[1.03] motion-reduce:group-hover:scale-100" />
-            <div className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/30 to-transparent" aria-hidden />
-          </>
+          <EventCover src={event.coverImageUrl} alt="" priority={priority} sizes={imageSizes} fit="poster" className="transition duration-500 group-hover:scale-[1.03] motion-reduce:group-hover:scale-100" />
         ) : (
-          <div className="bg-dots pointer-events-none absolute inset-0" aria-hidden />
+          <>
+            <div className="bg-dots pointer-events-none absolute inset-0" aria-hidden />
+            <CalendarDays className="absolute left-1/2 top-1/2 size-12 -translate-x-1/2 -translate-y-1/2 text-lime" aria-hidden />
+          </>
         )}
-        <div className={cn("flex items-start justify-between gap-2 p-4 text-white", event.coverImageUrl && "absolute inset-x-0 top-0")}>
-          <div className="relative flex min-w-11 flex-col items-center rounded-xl bg-card px-2.5 pb-1 pt-1.5 text-center leading-none text-foreground shadow-md" aria-hidden>
-            <span className="font-display text-xl font-extrabold">{stub.day}</span>
-            <span className="mt-0.5 text-[10px] font-bold tracking-widest text-secondary">{stub.month}</span>
-          </div>
-          {/* Um selo só, para não cobrir o cartaz: deixa claro que a venda é em outro site. */}
-          <span className="relative inline-flex items-center gap-1 rounded-full bg-night/75 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur">
-            Ingressos na {event.source.name} <ExternalLink className="size-3" aria-hidden />
-          </span>
-        </div>
       </div>
-      <div className="flex flex-1 flex-col gap-1.5 p-4">
+      <div className="flex flex-1 flex-col gap-1.5 p-3 @[14rem]:p-4">
         <p className="text-xs font-bold uppercase tracking-wide text-secondary">
           <time dateTime={event.hasTime ? event.startsAt.toISOString() : event.startsAt.toISOString().slice(0, 10)}>
-            <span aria-hidden>{event.hasTime ? stub.weekdayTime : weekdayLong}</span>
+            <span aria-hidden>{eventCardDate(event.startsAt, event.timezone, event.hasTime)}</span>
             <span className="sr-only">{event.hasTime ? formatEventDateTime(event.startsAt, event.timezone) : `${formatDateLong(event.startsAt, event.timezone)}, horário não informado`}</span>
           </time>
         </p>
-        <h3 className="line-clamp-2 text-[17px] font-extrabold leading-snug tracking-tight">{event.title}</h3>
+        <h3 className="line-clamp-2 text-[15px] font-extrabold @[14rem]:text-[17px] leading-snug tracking-tight">{event.title}</h3>
         <p className="flex items-start gap-1.5 text-sm text-muted-foreground">
           <MapPin className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-          <span className="line-clamp-1">{place || "Local no site oficial"}</span>
+          <span className="line-clamp-2">{place || "Local no site oficial"}</span>
         </p>
-        <div className={cn("mt-auto flex items-end gap-2 border-t border-dashed border-border pt-3", price ? "justify-between" : "justify-end")}>
+        <div className={cn("mt-auto flex flex-wrap items-end gap-x-2 gap-y-1 border-t border-dashed border-border pt-3", price && "justify-between")}>
           {price && <span className="text-sm font-bold">{price}</span>}
-          <span className="inline-flex shrink-0 items-center gap-1 text-xs font-bold text-secondary">
-            {outbound ? `Ver na ${event.source.name}` : "Ver detalhes"} <ExternalLink className="size-3" aria-hidden />
+          <span className="inline-flex min-w-0 items-center gap-1 text-xs font-bold text-secondary">
+            {/* Diz que a venda é em outro site; o ícone só quando o clique sai daqui. */}
+            {outbound ? `Ver na ${event.source.name}` : `Ingressos na ${event.source.name}`}
+            {outbound && <ExternalLink className="size-3 shrink-0" aria-hidden />}
           </span>
         </div>
       </div>
@@ -113,7 +103,7 @@ export function ExternalEventsSection({
         {title}
       </h2>
       <p className="mt-1 text-sm text-muted-foreground">Eventos vendidos em outras plataformas. A compra é feita no site oficial de cada um.</p>
-      <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+      <div className={cn("mt-5", CARD_GRID)}>
         {events.map((e) => (
           <ExternalEventCard key={e.slug} event={e} />
         ))}

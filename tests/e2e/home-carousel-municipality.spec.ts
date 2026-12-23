@@ -109,17 +109,21 @@ test.describe("carrossel de destaques", () => {
     await expect(position(page)).toHaveText(/^2 \//);
   });
 
-  for (const [name, width, perView] of [
-    ["tablet", 820, 2],
-    ["celular", 390, 1],
+  for (const [name, width, min, max] of [
+    ["tablet: 2 cards", 820, 1.9, 2.1],
+    // O card seguinte aparece pela metade: indica que a fileira desliza.
+    ["celular: 1 card e meio", 390, 1.3, 1.7],
   ] as const)
-    test(`${name}: ${perView} card(s) por tela, sem rolagem horizontal da página`, async ({ page }) => {
+    test(`${name} por tela, sem rolagem horizontal da página`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/");
       const region = carousel(page);
       await expect(region).toBeVisible();
       const ratio = await region.locator("[data-testid='carousel-track']").evaluate((t) => t.clientWidth / (t.firstElementChild as HTMLElement).offsetWidth);
-      expect(Math.round(ratio)).toBe(perView);
+      expect(ratio).toBeGreaterThan(min);
+      expect(ratio).toBeLessThan(max);
+      // Setas só onde não há gesto natural de deslizar.
+      await expect(region.getByRole("button", { name: "Próximo evento" })).toBeVisible({ visible: width >= 768 });
       await noHorizontalPageScroll(page);
     });
 });

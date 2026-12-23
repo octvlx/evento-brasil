@@ -64,15 +64,12 @@ export function formatEventDateTime(date: Date, timeZone: string): string {
   }).format(date);
 }
 
-/** Partes para o "canhoto" de data dos cards: dia, mês curto e dia da semana + hora, no fuso do evento. */
-export function eventDateStub(date: Date, timeZone: string): { day: string; month: string; weekdayTime: string } {
+/** Data curta dos cards, no fuso do evento: "sex, 25 dez · 22:00" (sem `hasTime`, só a data). */
+export function eventCardDate(date: Date, timeZone: string, hasTime = true): string {
   const get = (opts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("pt-BR", { timeZone, ...opts }).format(date);
   const clean = (s: string) => s.replace(/\./g, "");
-  return {
-    day: get({ day: "2-digit" }),
-    month: clean(get({ month: "short" })).toUpperCase(),
-    weekdayTime: `${clean(get({ weekday: "short" }))} · ${get({ hour: "2-digit", minute: "2-digit" })}`,
-  };
+  const day = `${clean(get({ weekday: "short" }))}, ${get({ day: "numeric" })} ${clean(get({ month: "short" }))}`;
+  return hasTime ? `${day} · ${get({ hour: "2-digit", minute: "2-digit" })}` : day;
 }
 
 export function formatDateLong(date: Date, timeZone: string): string {

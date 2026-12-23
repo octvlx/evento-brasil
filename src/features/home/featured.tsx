@@ -12,7 +12,7 @@ export const FEATURED_MAX = 99;
 export const FEATURED_INITIAL = 12;
 
 // Largura do card por breakpoint (1 / 2 / 3 / 4 por tela), para o srcset da capa.
-const CAROUSEL_IMAGE_SIZES = "(min-width: 1280px) 300px, (min-width: 1024px) 33vw, (min-width: 768px) 50vw, 100vw";
+const CAROUSEL_IMAGE_SIZES = "(min-width: 1280px) 300px, (min-width: 1024px) 33vw, (min-width: 768px) 50vw, 70vw";
 
 /** Mesmos critérios de antes: destaque, publicado, de organização aprovada e não encerrado; externos publicados juntos, por data. */
 export async function featuredList() {
@@ -30,7 +30,7 @@ export function featuredSlides(items: FeaturedItem[], offset = 0) {
     it.kind === "native" ? (
       <EventCard key={it.e.slug} event={it.e} priority={offset + i < 4} imageSizes={CAROUSEL_IMAGE_SIZES} className="h-full" />
     ) : (
-      <ExternalEventCard key={`ext-${it.e.slug}`} event={it.e} outbound imageSizes={CAROUSEL_IMAGE_SIZES} className="h-full" />
+      <ExternalEventCard key={`ext-${it.e.slug}`} event={it.e} outbound priority={offset + i < 4} imageSizes={CAROUSEL_IMAGE_SIZES} className="h-full" />
     ),
   );
 }
