@@ -75,8 +75,8 @@ ação automática.
 Grupos da auditoria (`AUDIT_PRESETS`) usam os nomes **gravados pelos
 serviços**: `ticket.transfer.*` (não `transfer.*`), `cancellation.*` (não
 `cancellation_request.*`), `event.relevant_change` + `event.change_*`,
-`terms.*` e `refund.*`. Hoje nenhum serviço grava `terms.*` (os aceites ficam
-em `TermsAcceptance`); o filtro existe para quando gravarem. O seed grava
+`terms.*` e `refund.*`. Em `terms.*` só entra `terms.organizer_accepted` (reaceite da
+organização); os demais aceites ficam em `TermsAcceptance`. O seed grava
 `event.change.buyers_notified`, que não casa com `event.change_` — fica no
 filtro livre `?acao=event.change`.
 

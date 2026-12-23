@@ -1,6 +1,8 @@
 import "server-only";
 import type { TermsAcceptanceContext, TermsKind, TermsVersion } from "@/generated/prisma/client";
 import type { Db, Tx } from "../db";
+import { audit } from "../audit";
+import { assertOrgPermission, type Actor } from "../auth/permissions";
 import { AppError } from "../errors";
 
 // Aceite de termos versionados (R10, ADR 0003 §4). TermsVersion e TermsAcceptance
@@ -84,6 +86,7 @@ export async function recordAcceptanceTx(tx: Tx, userId: string, kinds: readonly
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`terms:${userId}`}))`;
   const versions = await currentTermsVersions(tx, kinds);
   const organizationId = meta.context === "ORGANIZER_SIGNUP" ? meta.organizationId : undefined;
+  if (organizationId) await lockOrganizationTermsTx(tx, organizationId);
   const recorded: TermsVersion[] = [];
   for (const v of versions) {
     const existing = await tx.termsAcceptance.findFirst({
@@ -105,4 +108,77 @@ export async function recordAcceptanceTx(tx: Tx, userId: string, kinds: readonly
     recorded.push(v);
   }
   return recorded;
+}
+
+// ── Termos para organizadores: o aceite vale para a organização, não para a pessoa ──
+
+/**
+ * Serializa os aceites da mesma organização. O índice `TermsAcceptance_organization_once`
+ * é por usuário: sem a trava, dois responsáveis ao mesmo tempo gravariam dois aceites.
+ */
+async function lockOrganizationTermsTx(tx: Tx, organizationId: string): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`terms-org:${organizationId}`}))`;
+}
+
+/**
+ * Versão vigente dos Termos para organizadores que ninguém aceitou em nome desta
+ * organização; `null` quando não há pendência (ou nenhuma versão publicada).
+ */
+export async function pendingOrganizerTerms(db: Db | Tx, organizationId: string, now = new Date()): Promise<TermsVersion | null> {
+  const [version] = await currentTermsVersions(db, ["ORGANIZER"], now);
+  if (!version) return null;
+  const accepted = await db.termsAcceptance.findFirst({ where: { organizationId, termsVersionId: version.id }, select: { id: true } });
+  return accepted ? null : version;
+}
+
+/**
+ * Portão da publicação de eventos. Só a publicação passa por aqui: portaria, reembolsos,
+ * vendas em andamento e acesso aos dados nunca dependem deste aceite.
+ */
+export async function assertOrganizerTermsAccepted(db: Db | Tx, organizationId: string): Promise<void> {
+  if (await pendingOrganizerTerms(db, organizationId))
+    throw new AppError(
+      "TERMS_REQUIRED",
+      "Os Termos para organizadores foram atualizados. O dono ou um administrador da organização precisa aceitar a versão atual no painel antes de publicar eventos.",
+    );
+}
+
+/**
+ * Aceite da versão vigente em nome de uma organização já cadastrada. `termsVersionId` é a
+ * versão que a pessoa viu: se outra entrou em vigor depois, recusa em vez de registrar o
+ * aceite de um texto não apresentado. Retorna `false` se a organização já tinha aceitado.
+ */
+export async function acceptOrganizerTerms(
+  db: Db,
+  actor: Actor,
+  organizationId: string,
+  termsVersionId: string,
+  meta: Pick<AcceptanceMeta, "ip" | "userAgent"> = {},
+): Promise<boolean> {
+  return db.$transaction(async (tx) => {
+    await lockOrganizationTermsTx(tx, organizationId);
+    await assertOrgPermission(tx, actor, organizationId, "org:manage");
+    const pending = await pendingOrganizerTerms(tx, organizationId);
+    if (!pending) return false;
+    if (pending.id !== termsVersionId) throw new AppError("CONFLICT", "Uma versão mais nova dos termos foi publicada. Recarregue a página para ler e aceitar a versão atual.");
+    await tx.termsAcceptance.create({
+      data: {
+        userId: actor.id,
+        termsVersionId: pending.id,
+        context: "REACCEPT",
+        organizationId,
+        ip: meta.ip?.slice(0, 64) ?? null,
+        userAgent: meta.userAgent?.slice(0, 512) ?? null,
+      },
+    });
+    await audit(tx, {
+      actorUserId: actor.id,
+      organizationId,
+      action: "terms.organizer_accepted",
+      entityType: "Organization",
+      entityId: organizationId,
+      metadata: { version: pending.version, termsVersionId: pending.id },
+    });
+    return true;
+  });
 }

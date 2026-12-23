@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { Card, Skeleton } from "@/components/ui/primitives";
 import { PageTitle } from "@/components/site/panel-shell";
 import { EventWizard } from "@/features/organizer/event-wizard";
+import { OrganizerTermsNotice } from "@/features/organizer/organizer-terms-notice";
 import { eventFormOptions } from "@/features/organizer/form-data";
 import { BLANK_WIZARD_VALUES, clampStep, DATA_STEPS, firstIncompleteStep, WIZARD_STEPS } from "@/features/organizer/wizard-steps";
 import { db } from "@/server/db";
@@ -68,6 +69,7 @@ async function Content({ searchParams }: { searchParams: Search }) {
     return (
       <>
         <PageTitle title="Novo evento" subtitle="Vamos criar seu evento em 6 etapas. O rascunho é salvo automaticamente e você pode parar e continuar depois." />
+        <OrganizerTermsNotice org={org} canAccept={can("org:manage")} />
         {pending.length > 0 ? (
           <Card className="mx-auto mb-6 max-w-3xl p-5">
             <h2 className="font-display text-base font-bold">Continuar de onde parou</h2>
@@ -108,6 +110,7 @@ async function Content({ searchParams }: { searchParams: Search }) {
   return (
     <>
       <PageTitle title={event.title} subtitle="Cadastro do evento em 6 etapas. Tudo é salvo automaticamente como rascunho." />
+      <OrganizerTermsNotice org={org} canAccept={can("org:manage")} />
       {/* Mesma posição do ramo sem evento: o assistente não é remontado ao criar o rascunho. */}
       {null}
       <EventWizard

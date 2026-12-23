@@ -11,6 +11,7 @@ import { requireOrganizer } from "@/server/auth/organizer-context";
 import { dailySales, listOrganizerOrders, organizerDashboard, organizerFinancials, organizerOverview } from "@/server/services/reports";
 import { hrefWith, orderFilterNames, orderFilterQuery, parseOrderListParams, PAYMENT_METHOD_LABEL, type RawSearchParams } from "@/features/reports/order-filters";
 import { OrderListFilters, Pager } from "@/features/reports/report-filters";
+import { OrganizerTermsNotice } from "@/features/organizer/organizer-terms-notice";
 import { formatDateTimeShort, formatEventDateTime } from "@/lib/datetime";
 import { formatBRL } from "@/lib/money";
 import { EVENT_STATUS, ORDER_STATUS, ORG_STATUS, PAYMENT_ACCOUNT_STATUS, toneToBadge } from "@/lib/labels";
@@ -80,6 +81,8 @@ async function Content({ searchParams }: { searchParams: Promise<RawSearchParams
           )
         }
       />
+
+      <OrganizerTermsNotice org={org} canAccept={can("org:manage")} />
 
       {dash.alerts.length > 0 && (
         <section aria-label="Pendências" className="mb-6 space-y-2">
