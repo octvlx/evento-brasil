@@ -69,8 +69,9 @@ export default function HomePage() {
               Qual é o <span className="highlight-lime">rolê</span> de hoje?
             </span>
           </h1>
-          <Link href={PUBLISH_EVENT_INFO_HREF} className={buttonVariants({ variant: "outline", size: "sm" })}>
-            <Megaphone aria-hidden /> Publique seu evento
+          <Link href={PUBLISH_EVENT_INFO_HREF} className={cn(buttonVariants({ size: "sm" }), "group h-10 px-4")}>
+            <Megaphone className="text-lime" aria-hidden /> Publique seu evento
+            <ArrowRight className="transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" aria-hidden />
           </Link>
         </div>
 

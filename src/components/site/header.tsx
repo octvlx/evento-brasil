@@ -33,12 +33,14 @@ export function SiteHeader() {
             href="/organizador"
             aria-label="Para organizadores"
             title="Para organizadores"
-            // Tablet: só o ícone, para a busca não ficar espremida.
-            className="hidden h-9 items-center gap-1.5 rounded-full border border-white/15 px-2.5 text-sm font-semibold text-white/80 transition hover:border-lime/60 hover:text-white md:inline-flex lg:px-3.5"
+            // Sem contorno, para não disputar com "Criar conta". Tablet: só o ícone, para a busca
+            // não ficar espremida.
+            className={cn(buttonVariants({ variant: "ghost", size: "sm" }), ON_DARK_GHOST, "hidden h-10 md:inline-flex max-lg:w-10 max-lg:px-0")}
           >
-            <CalendarPlus className="size-4 text-lime" aria-hidden />
+            <CalendarPlus className="text-lime" aria-hidden />
             <span className="hidden lg:inline">Para organizadores</span>
           </Link>
+          <span className="hidden h-5 w-px bg-white/15 md:block" aria-hidden />
           <Suspense fallback={<div className="h-9 w-24 rounded-full bg-white/10" />}>
             <UserMenu />
           </Suspense>
@@ -57,11 +59,11 @@ async function UserMenu() {
     return (
       <div className="flex items-center gap-1 sm:gap-2">
         <ClearOfflineCheckinWhenSignedOut />
-        <Link href="/entrar" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), ON_DARK_GHOST, "max-sm:px-2.5")}>
+        <Link href="/entrar" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), ON_DARK_GHOST, "max-sm:px-2.5 sm:h-10 sm:px-4")}>
           Entrar
         </Link>
         {/* A única ação principal do header: limão sobre a noite, com brilho no hover. */}
-        <Link href="/registrar" className={cn(buttonVariants({ variant: "accent", size: "sm" }), "hover:shadow-glow-lime focus-visible:ring-lime focus-visible:ring-offset-night max-sm:px-3")}>
+        <Link href="/registrar" className={cn(buttonVariants({ variant: "accent", size: "sm" }), "hover:shadow-glow-lime focus-visible:ring-lime focus-visible:ring-offset-night sm:h-10 sm:px-5")}>
           Criar conta
         </Link>
       </div>
