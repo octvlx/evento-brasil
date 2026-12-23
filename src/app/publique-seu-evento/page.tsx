@@ -6,6 +6,7 @@ import Image from "next/image";
 import { ArrowRight, CheckCircle2, ChevronDown, UserPlus } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/primitives";
+import { BySession } from "@/components/site/by-session";
 import { commissionHeadline, PROMOTION_NAME, promotionLastDay } from "@/features/fees/policy";
 import { formatDateShort } from "@/lib/datetime";
 import eventsShot from "./eventos.webp";
@@ -67,16 +68,32 @@ export default function PublishEventPage() {
               <PromotionBadge />
             </Suspense>
             <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-              <Link href={SIGN_UP_TO_PUBLISH_HREF} className={buttonVariants({ variant: "accent", size: "lg" })}>
-                Criar conta grátis <ArrowRight aria-hidden />
-              </Link>
+              <BySession
+                signedIn={
+                  <Link href={START_PUBLISHING_HREF} className={buttonVariants({ variant: "accent", size: "lg" })}>
+                    Começar a publicar <ArrowRight aria-hidden />
+                  </Link>
+                }
+                signedOut={
+                  <Link href={SIGN_UP_TO_PUBLISH_HREF} className={buttonVariants({ variant: "accent", size: "lg" })}>
+                    Criar conta grátis <ArrowRight aria-hidden />
+                  </Link>
+                }
+              />
               <WhatsAppContactButton variant="outline" className={ON_DARK} />
             </div>
             <p className="mt-4 text-sm text-white/75">
-              Já tem conta?{" "}
-              <Link href={START_PUBLISHING_HREF} className="font-semibold text-lime underline-offset-2 hover:underline">
-                Começar a publicar
-              </Link>
+              <BySession
+                signedIn="Você já entrou na sua conta."
+                signedOut={
+                  <>
+                    Já tem conta?{" "}
+                    <Link href={START_PUBLISHING_HREF} className="font-semibold text-lime underline-offset-2 hover:underline">
+                      Começar a publicar
+                    </Link>
+                  </>
+                }
+              />
             </p>
           </div>
           {/* Só no computador, onde sobra espaço à direita: no celular as telas vêm logo abaixo. */}
@@ -168,11 +185,20 @@ export default function PublishEventPage() {
             <h2 id="quero-vender-titulo" className="font-display text-2xl font-extrabold sm:text-3xl">
               Pronto para <span className="text-lime">publicar?</span>
             </h2>
-            <p className="mx-auto mt-2 max-w-xl text-white/80">Crie sua conta agora ou fale com a gente: ajudamos você a começar ou a migrar.</p>
+            <p className="mx-auto mt-2 max-w-xl text-white/80">Comece agora ou fale com a gente: ajudamos você a começar ou a migrar.</p>
             <div className="mx-auto mt-6 flex max-w-xs flex-col gap-3">
-              <Link href={SIGN_UP_TO_PUBLISH_HREF} className={buttonVariants({ variant: "accent", size: "lg" })}>
-                <UserPlus aria-hidden /> Criar conta grátis
-              </Link>
+              <BySession
+                signedIn={
+                  <Link href={START_PUBLISHING_HREF} className={buttonVariants({ variant: "accent", size: "lg" })}>
+                    Começar a publicar <ArrowRight aria-hidden />
+                  </Link>
+                }
+                signedOut={
+                  <Link href={SIGN_UP_TO_PUBLISH_HREF} className={buttonVariants({ variant: "accent", size: "lg" })}>
+                    <UserPlus aria-hidden /> Criar conta grátis
+                  </Link>
+                }
+              />
               <WhatsAppContactButton variant="outline" className={ON_DARK} />
             </div>
           </div>

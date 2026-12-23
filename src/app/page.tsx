@@ -11,6 +11,7 @@ import { FullRowsGrid } from "@/components/site/full-rows-grid";
 import { CategoryChips } from "@/components/site/category-chips";
 import { SmartEventSearch } from "@/components/site/smart-event-search";
 import { EventCarousel } from "@/components/site/event-carousel";
+import { PublishEventLink } from "@/components/site/publish-event-link";
 import { commissionHeadline, PROMOTION_NAME, promotionLastDay } from "@/features/fees/policy";
 import { formatDateShort } from "@/lib/datetime";
 import { BRAND } from "@/lib/brand";
@@ -69,10 +70,10 @@ export default function HomePage() {
               Qual é o <span className="highlight-lime">rolê</span> de hoje?
             </span>
           </h1>
-          <Link href={PUBLISH_EVENT_INFO_HREF} className={cn(buttonVariants({ size: "sm" }), "group h-10 px-4")}>
+          <PublishEventLink className={cn(buttonVariants({ size: "sm" }), "group h-10 px-4")}>
             <Megaphone className="text-lime" aria-hidden /> Publique seu evento
             <ArrowRight className="transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" aria-hidden />
-          </Link>
+          </PublishEventLink>
         </div>
 
         <section aria-labelledby="destaques-titulo" className="mt-6 sm:mt-1.5">
@@ -165,9 +166,9 @@ export default function HomePage() {
               </Suspense>
             </p>
             <div className="mt-6 flex flex-wrap gap-3">
-              <Link href={PUBLISH_EVENT_INFO_HREF} className={buttonVariants({ variant: "accent", size: "lg" })}>
+              <PublishEventLink className={buttonVariants({ variant: "accent", size: "lg" })}>
                 Quero vender ingressos <ArrowRight aria-hidden />
-              </Link>
+              </PublishEventLink>
               <Link href={`${PUBLISH_EVENT_INFO_HREF}#taxas`} className={buttonVariants({ variant: "outline", size: "lg", className: "border-white/30 bg-white/10 text-white hover:bg-white/20" })}>
                 Ver taxas
               </Link>

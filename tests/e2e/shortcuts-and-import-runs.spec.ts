@@ -11,6 +11,39 @@ test("home: \"Quero vender ingressos\" leva à página Publique seu evento", asy
   await page.waitForURL(/\/publique-seu-evento$/);
 });
 
+test("\"Publique seu evento\": página explicativa sem login, cadastro de organizador com login", async ({ page }) => {
+  // Home: botão do topo, "Quero vender ingressos" e rodapé. Página explicativa: só o do rodapé.
+  const expectButtons = async (href: string) => {
+    for (const path of ["/", "/publique-seu-evento"]) {
+      await page.goto(path);
+      const footer = page.getByRole("contentinfo").getByRole("link", { name: "Publique seu evento" }).first();
+      await expect(footer).toHaveAttribute("href", href);
+      if (path !== "/") continue;
+      for (const name of ["Publique seu evento", "Quero vender ingressos"]) {
+        await expect(page.getByRole("main").getByRole("link", { name })).toHaveAttribute("href", href);
+      }
+    }
+  };
+  await expectButtons("/publique-seu-evento");
+  await login(page, USERS.customer, "/");
+  await expectButtons("/organizador/cadastro");
+  await page.getByRole("contentinfo").getByRole("link", { name: "Publique seu evento" }).first().click();
+  await page.waitForURL(/\/organizador\/cadastro$/);
+});
+
+test("página de organizadores: \"Criar conta grátis\" vira \"Começar a publicar\" para quem está logado", async ({ page }) => {
+  const main = page.getByRole("main");
+  await page.goto("/publique-seu-evento");
+  await expect(main.getByRole("link", { name: "Criar conta grátis" })).toHaveCount(2);
+  await login(page, USERS.customer, "/publique-seu-evento");
+  await expect(main.getByRole("link", { name: "Criar conta grátis" })).toHaveCount(0);
+  const start = main.getByRole("link", { name: "Começar a publicar" });
+  await expect(start).toHaveCount(2);
+  for (const link of await start.all()) await expect(link).toHaveAttribute("href", "/organizador/cadastro");
+  await start.first().click();
+  await page.waitForURL(/\/organizador\/cadastro$/);
+});
+
 test("painel do organizador: o cartão Eventos abre a lista de eventos", async ({ page }) => {
   await login(page, USERS.producer, "/organizador");
   await page.getByRole("link", { name: /^Eventos\s*\d+/ }).click();
