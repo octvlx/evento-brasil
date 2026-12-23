@@ -103,7 +103,7 @@ async function Content({ params }: { params: PageProps<"/eventos-externos/[slug]
           // Capa copiada para o armazenamento da plataforma (não carrega de terceiros). Cartaz
           // inteiro, sem corte e sem texto por cima (o nome do evento costuma estar na arte):
           // selos e título ficam na faixa abaixo.
-          <div className="relative aspect-square sm:aspect-[2/1]">
+          <div className="relative aspect-square overflow-hidden bg-cover-wait sm:aspect-[2/1]">
             <EventCover src={e.coverImageUrl} alt={`Capa de ${e.title}`} priority fit="poster" sizes={COVER_SIZES} />
           </div>
         ) : (

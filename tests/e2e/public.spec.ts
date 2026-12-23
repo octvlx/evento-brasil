@@ -27,6 +27,16 @@ async function withBuyerFee(slug: string, percentBps: number, fixedCents: number
   };
 }
 
+test("cidades: a lista mostra quantos eventos há e leva à página da cidade", async ({ page }) => {
+  await page.goto("/cidades");
+  const all = page.getByRole("region", { name: "Todas as cidades" });
+  const franca = all.getByRole("link", { name: /^Franca\s*\d+ eventos?$/ });
+  const count = (await franca.textContent())!.match(/\d+ eventos?/)![0];
+  await franca.click();
+  await expect(page).toHaveURL(/\/cidades\/franca-sp$/);
+  await expect(page.getByText(new RegExp(`^${count} publicados?$`))).toBeVisible();
+});
+
 test("visitante descobre eventos publicados sem login", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toContainText("rolê");

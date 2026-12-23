@@ -45,7 +45,7 @@ export function EventCard({ event, className, priority, imageSizes }: { event: E
       )}
     >
       {/* Capa quadrada e limpa: a arte inteira (sem corte), sem data nem selo por cima. */}
-      <div className="relative aspect-square overflow-hidden bg-night">
+      <div className="relative aspect-square overflow-hidden bg-cover-wait">
         <EventCover
           src={event.coverImageUrl}
           alt=""

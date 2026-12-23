@@ -10,20 +10,20 @@ const PERKS = [
 
 /**
  * Telas de conta (entrar, criar conta, senha, verificação): painel escuro da marca com o que
- * a plataforma oferece e o formulário num card claro. No celular, uma faixa escura compacta
- * fica acima do card, no lugar do painel.
+ * a plataforma oferece e o formulário num card claro. No celular, só uma faixa fina com a
+ * chamada fica acima do card: o formulário é o que importa na primeira tela.
  */
 export function AuthShell({ title, subtitle, children, footer }: { title: string; subtitle?: string; children: React.ReactNode; footer?: React.ReactNode }) {
   return (
-    <div className="mx-auto grid max-w-5xl gap-6 px-4 py-8 sm:px-6 md:grid-cols-[1.05fr_1fr] md:gap-8 md:py-14">
-      <aside className="bg-hero relative overflow-hidden rounded-3xl p-6 text-white shadow-lift md:flex md:flex-col md:justify-between md:p-10">
+    <div className="mx-auto grid max-w-5xl gap-3 px-4 py-4 sm:px-6 sm:py-8 md:grid-cols-[1.05fr_1fr] md:gap-8 md:py-14">
+      <aside className="bg-hero relative overflow-hidden rounded-2xl px-4 py-3 text-white shadow-card md:flex md:flex-col md:justify-between md:rounded-3xl md:p-10 md:shadow-lift">
         <div className="bg-dots pointer-events-none absolute inset-0" aria-hidden />
         <div className="relative hidden items-center gap-2.5 font-display text-xl font-extrabold md:flex">
           <LogoMark className="size-10" />
           <Wordmark inverted />
         </div>
         <div className="relative">
-          <p className="font-display text-xl font-extrabold leading-tight md:text-3xl">
+          <p className="text-center font-display text-sm font-extrabold leading-tight sm:text-base md:text-left md:text-3xl">
             Seu próximo evento <span className="text-lime">começa aqui.</span>
           </p>
           <ul className="mt-6 hidden space-y-4 md:block">
@@ -39,7 +39,6 @@ export function AuthShell({ title, subtitle, children, footer }: { title: string
               </li>
             ))}
           </ul>
-          <p className="mt-2 text-sm text-white/75 md:hidden">QR Code dinâmico contra cambismo, PIX na hora e o que está rolando na sua cidade.</p>
         </div>
       </aside>
       <div className="flex flex-col justify-center rounded-3xl border border-border bg-card p-6 shadow-card sm:p-8">

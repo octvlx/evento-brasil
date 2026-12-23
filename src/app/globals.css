@@ -140,6 +140,11 @@ body {
     linear-gradient(140deg, var(--hero-from) 10%, var(--hero-via) 60%, var(--hero-to));
 }
 
+/* Espera da capa: tom suave da marca enquanto a imagem carrega (a capa cobre tudo depois). */
+.bg-cover-wait {
+  background: linear-gradient(135deg, #e6dcf3, #f8d9e5 60%, #eef6cf);
+}
+
 /* Textura de pontos discreta (luzes da cidade) para fundos escuros de destaque. */
 .bg-dots {
   background-image: radial-gradient(rgb(255 255 255 / 0.09) 1px, transparent 1px);
