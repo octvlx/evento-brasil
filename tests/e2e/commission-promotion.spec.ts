@@ -44,13 +44,13 @@ test.describe("promoção de comissão", () => {
 
     await page.goto("/publique-seu-evento");
     const badge = page.getByTestId("promotion-badge");
-    await expect(badge).toContainText("Promoção de inauguração");
+    await expect(badge).toContainText("Promoção");
     await expect(badge).toContainText("0% de comissão: só R$ 1,50 por ingresso, pagos pelo comprador");
     await expect(badge).toContainText(`Até ${shown}`);
     await expect(page.getByTestId("promotion-terms")).toContainText("Depois, a comissão padrão volta a ser de 7% por ingresso");
 
     await page.goto("/");
-    await expect(page.getByText(`Promoção de inauguração até ${shown}:`)).toBeVisible();
+    await expect(page.getByText(`Promoção até ${shown}:`)).toBeVisible();
     await expect(page.getByText("0% de comissão para a organização: só R$ 1,50 por ingresso", { exact: false })).toBeVisible();
   });
 });
