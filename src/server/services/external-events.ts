@@ -13,7 +13,7 @@ import { AppError } from "../errors";
 import { adapterFor } from "../external/registry";
 import { ExternalFetchError, safeFetchHtml } from "../external/safe-fetch";
 import type { ExternalEventInput, ExternalSourceAdapter, Fetcher } from "../external/types";
-import { importCoverImage, previewCover, storeUploadedCover } from "../external/cover";
+import { importCoverImage, previewCover, removeStoredCover, storeUploadedCover } from "../external/cover";
 import { resolveCityFromIbge } from "./cities";
 import { externalEventIsCurrent, externalEventIsPast, externalTodayStart, publicExternalWhere } from "./external-visibility";
 import { dateFilterRange, type DateFilter, type PriceFilter } from "./catalog";
@@ -669,10 +669,64 @@ export async function adminRemoveExternalCover(db: Db, admin: Actor, eventId: st
  */
 export async function adminDeleteExternalEvent(db: Db, admin: Actor, eventId: string) {
   assertAdminPermission(admin, PERM);
-  const event = await db.externalEvent.findUnique({ where: { id: eventId }, select: { id: true, sourceUrl: true } });
+  const event = await db.externalEvent.findUnique({ where: { id: eventId }, select: { id: true, sourceUrl: true, coverImageUrl: true } });
   if (!event) throw new AppError("NOT_FOUND", "Evento externo não encontrado.");
   await db.externalEvent.delete({ where: { id: eventId } });
+  await removeUnusedCovers(db, [event.coverImageUrl]);
   await audit(db, { actorUserId: admin.id, action: "external_event.deleted", entityType: "ExternalEvent", entityId: eventId, metadata: { sourceUrl: event.sourceUrl } });
+}
+
+/**
+ * Apaga as capas dos registros já excluídos. Capa ainda usada por outro evento fica; falha
+ * do armazenamento não desfaz a exclusão (sobra só o arquivo, e o número volta em `failed`).
+ */
+async function removeUnusedCovers(db: Db, urls: (string | null)[]): Promise<{ removed: number; failed: number }> {
+  const list = [...new Set(urls.filter((u): u is string => !!u))];
+  if (!list.length) return { removed: 0, failed: 0 };
+  const [external, native] = await Promise.all([
+    db.externalEvent.findMany({ where: { coverImageUrl: { in: list } }, select: { coverImageUrl: true } }),
+    db.event.findMany({ where: { coverImageUrl: { in: list } }, select: { coverImageUrl: true } }),
+  ]);
+  const used = new Set([...external, ...native].map((e) => e.coverImageUrl));
+  const unused = list.filter((u) => !used.has(u));
+  const out = { removed: 0, failed: 0 };
+  for (let i = 0; i < unused.length; i += 10) {
+    for (const r of await Promise.allSettled(unused.slice(i, i + 10).map((u) => removeStoredCover(u)))) {
+      if (r.status === "rejected") out.failed++;
+      else if (r.value) out.removed++;
+    }
+  }
+  if (out.failed) console.error(`[externos] ${out.failed} capa(s) de eventos excluídos não foram apagadas do armazenamento.`);
+  return out;
+}
+
+/** Máximo de eventos encerrados excluídos por clique (cada um pode apagar uma capa). */
+export const PURGE_PAST_MAX = 200;
+
+/** Ocultos de dias anteriores a hoje, em todos os fusos do Brasil: o evento de hoje nunca entra. */
+const hiddenPastWhere = (now: Date): Prisma.ExternalEventWhereInput => ({ review: "HIDDEN", startsAt: { lt: externalTodayStart(now) } });
+
+export async function adminCountHiddenPastExternal(db: Db, admin: Actor, now = new Date()) {
+  assertAdminPermission(admin, PERM);
+  return db.externalEvent.count({ where: hiddenPastWhere(now) });
+}
+
+/**
+ * Limpeza: exclui os eventos ocultos que já aconteceram, com as capas. A importação ignora
+ * eventos passados, então eles não voltam. Publicados e em revisão não são tocados.
+ */
+export async function adminDeleteHiddenPastExternal(db: Db, admin: Actor, now = new Date()) {
+  assertAdminPermission(admin, PERM);
+  const where = hiddenPastWhere(now);
+  const rows = await db.externalEvent.findMany({ where, orderBy: [{ startsAt: "asc" }, { id: "asc" }], take: PURGE_PAST_MAX, select: { id: true, coverImageUrl: true } });
+  if (!rows.length) return { deleted: 0, remaining: 0, coversRemoved: 0, coversFailed: 0 };
+  // A condição vale de novo na exclusão: quem foi publicado nesse meio-tempo fica (e a capa também).
+  const { count } = await db.externalEvent.deleteMany({ where: { AND: [where, { id: { in: rows.map((r) => r.id) } }] } });
+  const covers = await removeUnusedCovers(db, rows.map((r) => r.coverImageUrl));
+  const remaining = await db.externalEvent.count({ where });
+  const result = { deleted: count, remaining, coversRemoved: covers.removed, coversFailed: covers.failed };
+  await audit(db, { actorUserId: admin.id, action: "external_event.past_purged", entityType: "ExternalEvent", entityId: "HIDDEN", metadata: result });
+  return result;
 }
 
 // ---------------------------------------------------------------------------

@@ -1,7 +1,7 @@
 // Capa e mapa do evento (B5 da auditoria de 12/2026): só imagens do próprio site.
 // Um link externo faria o navegador do visitante buscar a imagem no servidor de terceiros.
 import { describe, expect, it } from "vitest";
-import { isOwnImageUrl } from "@/server/storage";
+import { isOwnImageUrl, storedImageKey } from "@/server/storage";
 
 const BUCKET = "https://img.ticket24.test";
 
@@ -33,5 +33,25 @@ describe("isOwnImageUrl", () => {
 
   it("bucket sem https não vale como origem própria", () => {
     expect(isOwnImageUrl("http://img.ticket24.test/x.jpg", "http://img.ticket24.test")).toBe(false);
+  });
+});
+
+describe("storedImageKey: só arquivo nosso da pasta pedida pode ser apagado", () => {
+  const base = "https://cdn.ticket24.test/media/";
+  it("reconhece a URL do bucket e a local", () => {
+    expect(storedImageKey(`${base}events/external/123-abC_-9.png`, "external", base)).toBe("events/external/123-abC_-9.png");
+    expect(storedImageKey("/uploads/events/external/1-a.webp", "external", undefined)).toBe("events/external/1-a.webp");
+  });
+  it("recusa terceiros, outra pasta, subpasta e caminho com ..", () => {
+    for (const u of [
+      "https://outro.example/events/external/1-a.png",
+      `${base}events/org1/1-a.png`,
+      `${base}events/external/../org1/1-a.png`,
+      `${base}events/external/sub/1-a.png`,
+      `${base}events/external/1-a.png?x=1`,
+      "/placeholder/lote.svg",
+      "",
+    ])
+      expect(storedImageKey(u, "external", base), u).toBeNull();
   });
 });

@@ -7,6 +7,7 @@ import { Alert, Input, Label } from "@/components/ui/primitives";
 import type { CoverPreview } from "@/server/external/cover";
 import {
   deleteExternalEventAction,
+  deleteHiddenPastExternalAction,
   importExternalByUrlAction,
   previewExternalCoverAction,
   removeExternalCoverAction,
@@ -226,6 +227,79 @@ export function DeleteExternalEventButton({ eventId }: { eventId: string }) {
         </Button>
       </div>
       {error && <p className="text-xs text-destructive">{error}</p>}
+    </div>
+  );
+}
+
+/** Aba "Ocultos": exclui de uma vez os que já aconteceram, com as capas. */
+export function DeleteHiddenPastButton({ count, max }: { count: number; max: number }) {
+  const [pending, start] = useTransition();
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const batch = Math.min(count, max);
+  const noun = (n: number) => (n === 1 ? "1 evento" : `${n} eventos`);
+  return (
+    <div className="mb-3 space-y-2 rounded-2xl border border-border bg-card p-3 text-sm shadow-card">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p>
+          <strong>{noun(count)}</strong> {count === 1 ? "oculto que já aconteceu" : "ocultos que já aconteceram"}.
+        </p>
+        {count > 0 && !open && (
+          <Button
+            size="sm"
+            variant="destructive"
+            onClick={() => {
+              setMessage(null);
+              setOpen(true);
+            }}
+          >
+            Excluir os que já aconteceram
+          </Button>
+        )}
+      </div>
+      {open && count > 0 && (
+        <div className="space-y-2 rounded-xl border border-border p-3">
+          <p className="text-xs">
+            Exclui de vez {noun(batch)} {batch === 1 ? "oculto" : "ocultos"} de dias anteriores a hoje e as capas copiadas, sem considerar os filtros da lista. Não dá para desfazer. Publicados, em revisão e os de hoje em diante não são tocados.
+          </p>
+          <div className="flex gap-1">
+            <Button
+              size="sm"
+              variant="destructive"
+              disabled={pending}
+              onClick={() =>
+                start(async () => {
+                  setError(null);
+                  const r = await deleteHiddenPastExternalAction();
+                  if (!r.ok) {
+                    setError(r.error);
+                    return;
+                  }
+                  const d = r.data;
+                  setOpen(false);
+                  setMessage(
+                    `${noun(d.deleted)} ${d.deleted === 1 ? "excluído" : "excluídos"} e ${d.coversRemoved} ${d.coversRemoved === 1 ? "capa apagada" : "capas apagadas"}.` +
+                      (d.coversFailed ? ` ${d.coversFailed} ${d.coversFailed === 1 ? "capa não foi apagada" : "capas não foram apagadas"} do armazenamento.` : "") +
+                      (d.remaining ? ` Restam ${d.remaining}: repita para continuar.` : ""),
+                  );
+                })
+              }
+            >
+              {pending ? "Excluindo…" : `Excluir ${noun(batch)}`}
+            </Button>
+            <Button size="sm" variant="ghost" disabled={pending} onClick={() => setOpen(false)}>
+              Voltar
+            </Button>
+          </div>
+        </div>
+      )}
+      {error && <Alert variant="danger">{error}</Alert>}
+      {message && (
+        <Alert variant="success" role="status">
+          {message}
+        </Alert>
+      )}
     </div>
   );
 }

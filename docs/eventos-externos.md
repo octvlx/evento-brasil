@@ -74,6 +74,10 @@ afiliados da Sympla, ou um acordo ou feed com a Q2. Com isso, cria-se um adaptad
   - **Importação:** só entram eventos de hoje em diante; os que já aconteceram são
     ignorados e contados na execução ("já aconteceram (ignorados)"). O cadastro por link
     também recusa evento passado.
+  - **Limpeza:** na aba Ocultos, "Excluir os que já aconteceram" apaga de vez os ocultos de
+    dias anteriores a hoje e as capas copiadas, até 200 por clique. Publicados, em revisão
+    e os de hoje em diante não são tocados. Como a importação ignora eventos passados, eles
+    não voltam. A exclusão individual também apaga a capa. Capa usada por outro evento fica.
   - **Capa automática ao publicar:** sem capa, publicar busca a imagem 300×300 da página
     original (ou outra quadrada, ou a melhor candidata). Falha não impede a publicação.
   - **Limites de capa (por admin, por hora):** busca manual ("Buscar capa" e "Usar esta

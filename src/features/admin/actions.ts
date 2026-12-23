@@ -27,6 +27,7 @@ import {
   adminFeatureExternalEvents,
   adminPublishExternalEvents,
   adminDeleteExternalEvent,
+  adminDeleteHiddenPastExternal,
   adminImportExternalEventByUrl,
   adminPreviewExternalCover,
   adminRemoveExternalCover,
@@ -254,6 +255,13 @@ export async function featureExternalEventsAction(ids: string[], featured = true
   return res;
 }
 export const deleteExternalEventAction = async (eventId: string) => run((a) => adminDeleteExternalEvent(db, a, eventId));
+/** Limpeza dos ocultos que já aconteceram: o servidor decide quais são, nada vem do navegador. */
+export async function deleteHiddenPastExternalAction() {
+  const admin = await requireAdmin();
+  const res = await toActionResult(() => adminDeleteHiddenPastExternal(db, admin));
+  if (res.ok) refresh();
+  return res;
+}
 export const removeExternalCoverAction = async (eventId: string) => run((a) => adminRemoveExternalCover(db, a, eventId));
 
 /** Cadastro por link: devolve o id do evento para abrir a edição. */

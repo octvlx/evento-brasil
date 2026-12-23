@@ -1,5 +1,5 @@
 import "server-only";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { randomToken } from "../crypto";
 import { env } from "../env";
@@ -8,6 +8,8 @@ import { AppError } from "../errors";
 export interface StorageAdapter {
   readonly id: string;
   put(key: string, body: Uint8Array, contentType: string): Promise<{ key: string; url: string }>;
+  /** Apaga o arquivo; chave que não existe não é erro. */
+  remove(key: string): Promise<void>;
 }
 
 // turbopackIgnore: pasta de dados locais, não um recurso do app (o build não a rastreia).
@@ -23,6 +25,11 @@ class LocalStorage implements StorageAdapter {
     await writeFile(file, body);
     return { key, url: `/uploads/${key}` };
   }
+  async remove(key: string) {
+    const file = path.join(LOCAL_ROOT, key);
+    if (!file.startsWith(LOCAL_ROOT + path.sep)) throw new Error("Chave inválida");
+    await rm(file, { force: true });
+  }
 }
 
 export async function readLocalUpload(key: string): Promise<Buffer | null> {
@@ -34,20 +41,28 @@ export async function readLocalUpload(key: string): Promise<Buffer | null> {
 /** Qualquer serviço compatível com S3 (AWS, R2, MinIO…). Não verificado neste ambiente. */
 class S3Storage implements StorageAdapter {
   readonly id = "s3";
-  async put(key: string, body: Uint8Array, contentType: string) {
+  private async connect() {
     const e = env();
     if (!e.OBJECT_STORAGE_BUCKET || !e.OBJECT_STORAGE_ACCESS_KEY || !e.OBJECT_STORAGE_SECRET_KEY || !e.OBJECT_STORAGE_PUBLIC_URL) {
       throw new Error("Armazenamento S3 não configurado");
     }
-    const { S3Client, PutObjectCommand } = await import("@aws-sdk/client-s3");
+    const { S3Client, PutObjectCommand, DeleteObjectCommand } = await import("@aws-sdk/client-s3");
     const client = new S3Client({
       region: e.OBJECT_STORAGE_REGION,
       endpoint: e.OBJECT_STORAGE_ENDPOINT || undefined,
       forcePathStyle: !!e.OBJECT_STORAGE_ENDPOINT,
       credentials: { accessKeyId: e.OBJECT_STORAGE_ACCESS_KEY, secretAccessKey: e.OBJECT_STORAGE_SECRET_KEY },
     });
-    await client.send(new PutObjectCommand({ Bucket: e.OBJECT_STORAGE_BUCKET, Key: key, Body: body, ContentType: contentType, CacheControl: "public, max-age=31536000, immutable" }));
-    return { key, url: `${e.OBJECT_STORAGE_PUBLIC_URL.replace(/\/$/, "")}/${key}` };
+    return { client, bucket: e.OBJECT_STORAGE_BUCKET, publicUrl: e.OBJECT_STORAGE_PUBLIC_URL.replace(/\/$/, ""), PutObjectCommand, DeleteObjectCommand };
+  }
+  async put(key: string, body: Uint8Array, contentType: string) {
+    const { client, bucket, publicUrl, PutObjectCommand } = await this.connect();
+    await client.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: body, ContentType: contentType, CacheControl: "public, max-age=31536000, immutable" }));
+    return { key, url: `${publicUrl}/${key}` };
+  }
+  async remove(key: string) {
+    const { client, bucket, DeleteObjectCommand } = await this.connect();
+    await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
   }
 }
 
@@ -144,6 +159,18 @@ export async function storeImageBytes(folder: string, bytes: Uint8Array) {
   if (!type) throw new AppError("VALIDATION", "O arquivo não é uma imagem JPG, PNG ou WebP válida.");
   const key = `events/${folder}/${Date.now()}-${randomToken(6)}.${IMAGE_TYPES[type]}`;
   return getStorage().put(key, bytes, type);
+}
+
+/**
+ * Chave de uma imagem nossa dentro da pasta indicada, a partir da URL gravada; null para
+ * qualquer outra coisa (URL de terceiros, outra pasta, caminho estranho). É a trava de
+ * quem apaga arquivos: só sai daqui o que storeImageBytes gravou nessa pasta.
+ */
+export function storedImageKey(url: string, folder: string, publicBase: string | undefined = env().OBJECT_STORAGE_PUBLIC_URL): string | null {
+  const base = publicBase?.replace(/\/$/, "");
+  const key = url.startsWith("/uploads/") ? url.slice("/uploads/".length) : base && url.startsWith(`${base}/`) ? url.slice(base.length + 1) : null;
+  const prefix = `events/${folder}/`;
+  return key?.startsWith(prefix) && /^[A-Za-z0-9_-]+\.(jpg|png|webp)$/.test(key.slice(prefix.length)) ? key : null;
 }
 
 export async function storeEventImage(organizationId: string, file: File) {
