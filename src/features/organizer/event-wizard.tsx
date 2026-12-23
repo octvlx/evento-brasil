@@ -37,6 +37,8 @@ interface Props {
   organizationName: string;
   canPublish: boolean;
   orgApproved: boolean;
+  /** Falta o aceite da versão vigente dos Termos para organizadores: publicar é recusado no servidor. */
+  termsPending?: boolean;
   autoPublish: boolean;
   /** Galeria de fotos (etapa 4): só existe depois que o rascunho foi criado. */
   gallery?: { images: GalleryImage[]; max: number; minSide: number };
@@ -673,6 +675,11 @@ function Review(
     issues.push({
       tone: "danger",
       text: "Sua organização ainda não foi aprovada pela plataforma. Você pode deixar o evento pronto e publicar depois da aprovação.",
+    });
+  if (!editing && props.termsPending)
+    issues.push({
+      tone: "danger",
+      text: "Falta aceitar a versão atual dos Termos para organizadores. O dono ou um administrador da organização aceita no aviso do topo desta página.",
     });
   if (!editing && !props.canPublish)
     issues.push({

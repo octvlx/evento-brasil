@@ -12,6 +12,7 @@ import { db } from "@/server/db";
 import { requireOrganizer } from "@/server/auth/organizer-context";
 import { getWizardProgress, isWizardComplete, wizardProgressByEvent } from "@/server/services/event-wizard-progress";
 import { WIZARD_EVENT_INCLUDE, wizardPageData } from "@/server/services/event-wizard-page";
+import { pendingOrganizerTerms } from "@/server/services/terms";
 import { formatDateTimeShort } from "@/lib/datetime";
 
 export const metadata: Metadata = {
@@ -35,18 +36,21 @@ async function Content({ searchParams }: { searchParams: Search }) {
   const sp = await searchParams;
   const { org, can } = await requireOrganizer("/organizador/eventos/novo");
   if (!can("event:write")) redirect("/organizador");
-  const [options, orgSettings] = await Promise.all([
+  const [options, orgSettings, pendingTerms] = await Promise.all([
     eventFormOptions(db, org.id),
     db.organization.findUnique({
       where: { id: org.id },
       select: { autoPublishEvents: true },
     }),
+    pendingOrganizerTerms(db, org.id),
   ]);
   const common = {
     ...options,
     organizationName: org.name,
     canPublish: can("event:publish"),
     orgApproved: org.status === "APPROVED",
+    // Suspensa não vê o aviso para aceitar (OrganizerTermsNotice): a pendência dela é a aprovação.
+    termsPending: org.status !== "SUSPENDED" && !!pendingTerms,
     autoPublish: !!orgSettings?.autoPublishEvents,
   };
 
