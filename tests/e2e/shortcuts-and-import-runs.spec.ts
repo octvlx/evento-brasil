@@ -28,6 +28,19 @@ test("\"Publique seu evento\": página explicativa sem login, cadastro de organi
   await page.waitForURL(/\/organizador\/cadastro$/);
 });
 
+test("página de organizadores: \"Criar conta grátis\" vira \"Começar a publicar\" para quem está logado", async ({ page }) => {
+  const main = page.getByRole("main");
+  await page.goto("/publique-seu-evento");
+  await expect(main.getByRole("link", { name: "Criar conta grátis" })).toHaveCount(2);
+  await login(page, USERS.customer, "/publique-seu-evento");
+  await expect(main.getByRole("link", { name: "Criar conta grátis" })).toHaveCount(0);
+  const start = main.getByRole("link", { name: "Começar a publicar" });
+  await expect(start).toHaveCount(2);
+  for (const link of await start.all()) await expect(link).toHaveAttribute("href", "/organizador/cadastro");
+  await start.first().click();
+  await page.waitForURL(/\/organizador\/cadastro$/);
+});
+
 test("painel do organizador: o cartão Eventos abre a lista de eventos", async ({ page }) => {
   await login(page, USERS.producer, "/organizador");
   await page.getByRole("link", { name: /^Eventos\s*\d+/ }).click();
