@@ -166,9 +166,9 @@ export default function HomePage() {
               </Suspense>
             </p>
             <div className="mt-6 flex flex-wrap gap-3">
-              <Link href={PUBLISH_EVENT_INFO_HREF} className={buttonVariants({ variant: "accent", size: "lg" })}>
+              <PublishEventLink className={buttonVariants({ variant: "accent", size: "lg" })}>
                 Quero vender ingressos <ArrowRight aria-hidden />
-              </Link>
+              </PublishEventLink>
               <Link href={`${PUBLISH_EVENT_INFO_HREF}#taxas`} className={buttonVariants({ variant: "outline", size: "lg", className: "border-white/30 bg-white/10 text-white hover:bg-white/20" })}>
                 Ver taxas
               </Link>

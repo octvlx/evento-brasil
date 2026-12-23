@@ -12,13 +12,16 @@ test("home: \"Quero vender ingressos\" leva à página Publique seu evento", asy
 });
 
 test("\"Publique seu evento\": página explicativa sem login, cadastro de organizador com login", async ({ page }) => {
-  // Home: botão do topo e do rodapé. Página explicativa: só o do rodapé.
+  // Home: botão do topo, "Quero vender ingressos" e rodapé. Página explicativa: só o do rodapé.
   const expectButtons = async (href: string) => {
     for (const path of ["/", "/publique-seu-evento"]) {
       await page.goto(path);
       const footer = page.getByRole("contentinfo").getByRole("link", { name: "Publique seu evento" }).first();
       await expect(footer).toHaveAttribute("href", href);
-      if (path === "/") await expect(page.getByRole("main").getByRole("link", { name: "Publique seu evento" })).toHaveAttribute("href", href);
+      if (path !== "/") continue;
+      for (const name of ["Publique seu evento", "Quero vender ingressos"]) {
+        await expect(page.getByRole("main").getByRole("link", { name })).toHaveAttribute("href", href);
+      }
     }
   };
   await expectButtons("/publique-seu-evento");
