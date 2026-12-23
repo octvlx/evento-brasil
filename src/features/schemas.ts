@@ -46,17 +46,11 @@ export const registerSchema = z
     firstName: namePart(FIRST_NAME_MAX, "Informe seu nome", "O nome"),
     lastName: namePart(LAST_NAME_MAX, "Informe seu sobrenome", "O sobrenome"),
     email,
-    // Só confere a digitação do e-mail; nunca é gravado.
-    confirmEmail: z.string().trim().toLowerCase().min(1, "Confirme o e-mail"),
     password: newPasswordSchema,
-    // Só confere a digitação; nunca é gravado.
-    confirmPassword: z.string().min(1, "Confirme a senha"),
     phone: mobile.optional(),
     acceptTerms: z.literal(true, { error: "É preciso aceitar os termos de uso" }),
     acceptPrivacy: z.literal(true, { error: "É preciso aceitar a política de privacidade" }),
   })
-  .refine((v) => v.email === v.confirmEmail, { path: ["confirmEmail"], message: "Os e-mails não coincidem." })
-  .refine((v) => v.password === v.confirmPassword, { path: ["confirmPassword"], message: PASSWORD_MESSAGES.mismatch })
   // O banco guarda um nome só: "Nome Sobrenome".
   .transform(({ firstName, lastName, ...rest }) => ({ ...rest, name: `${firstName} ${lastName}` }));
 export type RegisterInput = z.input<typeof registerSchema>;

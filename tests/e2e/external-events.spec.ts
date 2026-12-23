@@ -178,3 +178,31 @@ test.describe("destaque em lote no admin", () => {
     await expect(page.getByText("0 eventos selecionados")).toBeVisible();
   });
 });
+
+test.describe("limpeza dos ocultos no admin", () => {
+  test.skip(process.env.E2E_ISOLATED !== "1", "Exclui eventos externos: só no banco descartável do E2E isolado.");
+  const tag = `x${Date.now().toString(36)}`;
+
+  test("Ocultos: exclui os que já aconteceram e mantém os futuros", async ({ page }) => {
+    const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+    await client.connect();
+    for (const [i, days] of [-9, -5, 9].entries()) {
+      await client.query(
+        `INSERT INTO "ExternalEvent" (id, "sourceId", "sourceEventId", "sourceUrl", slug, title, "startsAt", "hasTime", timezone, "cityName", state, review, "contentHash", "updatedAt")
+         VALUES ($1, 'extsrc_duoticket', $2, $3, $4, $5, $6, false, 'America/Sao_Paulo', 'Campinas', 'SP', 'HIDDEN', 'e2e', now())`,
+        [`limpa_${tag}_${i}`, `x${tag}${i}`, `https://duoticket.com.br/evento/98${i}/${tag}`, `limpa-${tag}-${i}`, `Limpeza ${tag} ${i}`, new Date(Date.now() + days * 86_400_000)],
+      );
+    }
+    await client.end();
+    await login(page, USERS.admin, "/admin/eventos-externos?aba=HIDDEN");
+    await page.waitForURL(/aba=HIDDEN/);
+    await expect(page.getByText("2 eventos ocultos que já aconteceram.")).toBeVisible();
+    await page.getByRole("button", { name: "Excluir os que já aconteceram" }).click();
+    if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/limpeza-ocultos.png`, fullPage: true });
+    await page.getByRole("button", { name: "Excluir 2 eventos" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "2 eventos excluídos" })).toBeVisible();
+    await expect(page.getByText("0 eventos ocultos que já aconteceram.")).toBeVisible();
+    await expect(page.getByRole("link", { name: `Limpeza ${tag} 2` })).toBeVisible();
+    await expect(page.getByRole("link", { name: `Limpeza ${tag} 0` })).toHaveCount(0);
+  });
+});

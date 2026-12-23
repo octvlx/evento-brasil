@@ -14,7 +14,9 @@ import {
   BULK_PUBLISH_MAX,
   adminExternalCounts,
   pagePublicExternalEvents,
+  adminCountHiddenPastExternal,
   adminDeleteExternalEvent,
+  adminDeleteHiddenPastExternal,
   adminImportExternalEventByUrl,
   adminPreviewExternalCover,
   adminRemoveExternalCover,
@@ -38,6 +40,7 @@ import {
 import { adminStats } from "@/server/services/reports";
 import { busiestCitySlug, getPublicCity, listCities, searchEvents } from "@/server/services/catalog";
 import { suggestSearch } from "@/server/services/search";
+import { readLocalUpload } from "@/server/storage";
 import { db, makeEvent, makeOrg, makeUser, resetDb } from "../support/fixtures";
 import { duoEventHtml, duoListingHtml, fakeFetcher } from "../support/external-fixtures";
 
@@ -679,5 +682,58 @@ describe("evento com horário extraído do local", () => {
     expect(await busiestCitySlug(db, NOW)).toBeNull();
     for (const e of await db.externalEvent.findMany()) await adminReviewExternalEvent(db, admin, e.id, "PUBLISHED");
     expect(await busiestCitySlug(db, NOW)).toBe("franca-sp");
+  });
+});
+
+describe("limpeza dos ocultos que já aconteceram", () => {
+  const pngFile = () => {
+    const b = new Uint8Array(64);
+    b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+    new DataView(b.buffer).setUint32(16, 600);
+    new DataView(b.buffer).setUint32(20, 300);
+    return new File([b], "capa.png", { type: "image/png" });
+  };
+  const add = (id: string, review: "HIDDEN" | "PUBLISHED" | "PENDING_REVIEW", startsAt: string, coverImageUrl: string | null = null) =>
+    db.externalEvent.create({
+      data: { id, sourceId: "extsrc_duoticket", sourceEventId: id, sourceUrl: url(id), slug: id, title: `Evento ${id}`, startsAt: new Date(startsAt), timezone: "America/Sao_Paulo", review, contentHash: id, coverImageUrl },
+    });
+  const key = (u: string) => u.replace("/uploads/", "");
+
+  it("exclui só ocultos de dias anteriores, com a capa; mantém hoje, futuros, publicados, em revisão e capa em uso", async () => {
+    await sources();
+    const admin = await makeUser({ admin: true });
+    await add("p1", "HIDDEN", "2026-11-01T03:00:00Z");
+    const own = await adminUploadExternalCover(db, admin, "p1", pngFile());
+    await add("p2", "HIDDEN", "2026-11-05T01:00:00Z"); // ontem, 22h em Brasília
+    const shared = await adminUploadExternalCover(db, admin, "p2", pngFile());
+    await add("p3", "HIDDEN", "2026-10-01T03:00:00Z", "https://terceiro.example/capa.png");
+    await add("hoje", "HIDDEN", "2026-11-05T03:00:00Z");
+    await add("noronha", "HIDDEN", "2026-11-05T02:00:00Z"); // já é hoje em Fernando de Noronha
+    await add("futuro", "HIDDEN", "2026-11-20T03:00:00Z", shared);
+    await add("publicado", "PUBLISHED", "2026-11-01T03:00:00Z");
+    await add("revisao", "PENDING_REVIEW", "2026-11-01T03:00:00Z");
+    expect(await readLocalUpload(key(own))).not.toBeNull();
+
+    expect(await adminCountHiddenPastExternal(db, admin, NOW)).toBe(3);
+    expect(await adminDeleteHiddenPastExternal(db, admin, NOW)).toEqual({ deleted: 3, remaining: 0, coversRemoved: 1, coversFailed: 0 });
+    expect((await db.externalEvent.findMany()).map((e) => e.id).sort()).toEqual(["futuro", "hoje", "noronha", "publicado", "revisao"]);
+    expect(await readLocalUpload(key(own))).toBeNull();
+    expect(await readLocalUpload(key(shared))).not.toBeNull();
+    expect(await db.auditLog.count({ where: { actorUserId: admin.id, action: "external_event.past_purged" } })).toBe(1);
+
+    // De novo: nada a fazer, sem nova linha na auditoria. A exclusão individual leva a capa.
+    expect(await adminDeleteHiddenPastExternal(db, admin, NOW)).toMatchObject({ deleted: 0 });
+    expect(await db.auditLog.count({ where: { action: "external_event.past_purged" } })).toBe(1);
+    await adminDeleteExternalEvent(db, admin, "futuro");
+    expect(await readLocalUpload(key(shared))).toBeNull();
+  });
+
+  it("exige a permissão de moderação", async () => {
+    await sources();
+    await add("p1", "HIDDEN", "2026-11-01T03:00:00Z");
+    const customer = await makeUser();
+    await expect(adminDeleteHiddenPastExternal(db, customer, NOW)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(adminCountHiddenPastExternal(db, customer, NOW)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(await db.externalEvent.count()).toBe(1);
   });
 });

@@ -10,9 +10,7 @@ test("2FA: ativar com o aplicativo, entrar com o código e com um código de rec
   await page.getByLabel("Nome", { exact: true }).fill("Pessoa");
   await page.getByLabel("Sobrenome", { exact: true }).fill("Duas Etapas");
   await page.getByLabel("E-mail", { exact: true }).fill(email);
-  await page.getByLabel("Confirmar e-mail", { exact: true }).fill(email);
   await page.getByLabel("Senha", { exact: true }).fill(PASSWORD);
-  await page.getByLabel("Confirmar senha", { exact: true }).fill(PASSWORD);
   await acceptSignupTerms(page);
   await page.getByRole("button", { name: "Criar conta", exact: true }).click();
   await page.waitForURL(/\/confirmar-email/);

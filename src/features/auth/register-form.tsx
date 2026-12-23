@@ -14,7 +14,7 @@ export function RegisterForm({ next }: { next?: string }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   // raw: o servidor recebe Nome e Sobrenome como digitados e refaz a validação.
-  const form = useForm<RegisterInput>({ resolver: zodResolver(registerSchema, undefined, { raw: true }), defaultValues: { firstName: "", lastName: "", email: "", confirmEmail: "", password: "", confirmPassword: "", phone: "" } });
+  const form = useForm<RegisterInput>({ resolver: zodResolver(registerSchema, undefined, { raw: true }), defaultValues: { firstName: "", lastName: "", email: "", password: "", phone: "" } });
   const password = useWatch({ control: form.control, name: "password" }) ?? "";
   const { errors } = form.formState;
 
@@ -44,14 +44,11 @@ export function RegisterForm({ next }: { next?: string }) {
       </div>
       <div>
         <Label htmlFor="email">E-mail</Label>
-        <Input id="email" type="email" autoComplete="email" className="mt-1.5" aria-invalid={!!errors.email} aria-describedby="email-error" {...form.register("email")} />
+        <Input id="email" type="email" autoComplete="email" className="mt-1.5" aria-invalid={!!errors.email} aria-describedby="email-error email-hint" {...form.register("email")} />
         <FieldError id="email-error" message={errors.email?.message} />
-      </div>
-      <div>
-        <Label htmlFor="confirmEmail">Confirmar e-mail</Label>
-        {/* Sem preenchimento automático: a ideia é digitar de novo e pegar erro de digitação. */}
-        <Input id="confirmEmail" type="email" autoComplete="off" className="mt-1.5" aria-invalid={!!errors.confirmEmail} aria-describedby="confirm-email-error" {...form.register("confirmEmail")} />
-        <FieldError id="confirm-email-error" message={errors.confirmEmail?.message} />
+        <p id="email-hint" className="mt-1 text-xs text-muted-foreground">
+          Confira se está certo: o link de confirmação e os ingressos vão para ele.
+        </p>
       </div>
       <div>
         <Label htmlFor="phone">Celular (opcional)</Label>
@@ -63,11 +60,6 @@ export function RegisterForm({ next }: { next?: string }) {
         <PasswordInput id="password" autoComplete="new-password" className="mt-1.5" aria-invalid={!!errors.password} aria-describedby="password-error password-rules" {...form.register("password")} />
         <FieldError id="password-error" message={errors.password?.message} />
         <PasswordChecklist id="password-rules" password={password} />
-      </div>
-      <div>
-        <Label htmlFor="confirmPassword">Confirmar senha</Label>
-        <PasswordInput id="confirmPassword" autoComplete="new-password" className="mt-1.5" aria-invalid={!!errors.confirmPassword} aria-describedby="confirm-password-error" {...form.register("confirmPassword")} />
-        <FieldError id="confirm-password-error" message={errors.confirmPassword?.message} />
       </div>
       <fieldset className="space-y-2">
         <legend className="sr-only">Aceites</legend>

@@ -1,6 +1,6 @@
 import "server-only";
 import { AppError } from "../errors";
-import { detectImageType, imageDimensions, MAX_IMAGE_BYTES, storeImageBytes } from "../storage";
+import { detectImageType, getStorage, imageDimensions, MAX_IMAGE_BYTES, storedImageKey, storeImageBytes } from "../storage";
 import { ExternalFetchError, HTML_TYPES, safeFetchResource, type SafeFetchOptions } from "./safe-fetch";
 import { cleanText, decodeEntities, metaContent } from "./text";
 
@@ -180,6 +180,14 @@ export async function importCoverImage(imageUrl: string, opts: FetchOpts = {}) {
   const img = await downloadImage(imageUrl.trim(), opts);
   const stored = await storeImageBytes("external", img.bytes);
   return { url: stored.url, width: img.width, height: img.height };
+}
+
+/** Apaga do armazenamento uma capa copiada para eventos externos. false = não é arquivo nosso dessa pasta. */
+export async function removeStoredCover(url: string): Promise<boolean> {
+  const key = storedImageKey(url, "external");
+  if (!key) return false;
+  await getStorage().remove(key);
+  return true;
 }
 
 /** Upload de arquivo (mesmas regras do upload de capa dos organizadores). */

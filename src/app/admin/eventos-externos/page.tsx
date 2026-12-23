@@ -6,7 +6,7 @@ import { Badge, Skeleton } from "@/components/ui/primitives";
 import { PageTitle } from "@/components/site/panel-shell";
 import { AdminActionButton } from "@/features/admin/controls";
 import { featureExternalEventAction, reviewExternalEventAction, runExternalImportAction, setExternalSourceStatusAction } from "@/features/admin/actions";
-import { ImportExternalByUrlForm } from "@/features/admin/external-controls";
+import { DeleteHiddenPastButton, ImportExternalByUrlForm } from "@/features/admin/external-controls";
 import { ExternalBulkPublishList } from "@/features/admin/external-bulk-publish";
 import { buttonVariants } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/primitives";
@@ -18,6 +18,8 @@ import {
   ADMIN_RUN_MAX_EVENTS,
   BULK_FEATURE_MAX,
   BULK_PUBLISH_MAX,
+  PURGE_PAST_MAX,
+  adminCountHiddenPastExternal,
   adminExternalCityOptions,
   adminExternalCounts,
   adminListExternalEvents,
@@ -101,12 +103,13 @@ async function Content({ searchParams }: { searchParams: PageProps<"/admin/event
   const keep = new URLSearchParams(Object.entries({ q: filter.q, cidade: filter.city, de: filter.from, ate: filter.to }).filter(([, v]) => v) as [string, string][]);
   const tabHref = (k: ExternalEventReview) => `/admin/eventos-externos?${new URLSearchParams([["aba", k], ...keep])}`;
   const pageHref = (p: number) => `/admin/eventos-externos?${new URLSearchParams([["aba", tab], ...keep, ...(p > 1 ? [["pagina", String(p)]] : [])])}#revisao`;
-  const [sources, runs, events, counts, cities] = await Promise.all([
+  const [sources, runs, events, counts, cities, hiddenPast] = await Promise.all([
     adminListExternalSources(db, admin),
     adminListImportRuns(db, admin),
     adminListExternalEvents(db, admin, tab, ADMIN_EXTERNAL_PAGE_SIZE, filter, Number(str(sp.pagina)) || 1),
     adminExternalCounts(db, admin),
     adminExternalCityOptions(db, admin, tab),
+    tab === "HIDDEN" ? adminCountHiddenPastExternal(db, admin) : 0,
   ]);
   const tabCount: Record<ExternalEventReview, number> = { PENDING_REVIEW: counts.pending, PUBLISHED: counts.published, HIDDEN: counts.hidden };
 
@@ -250,6 +253,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/admin/event
           {events.total === 1 ? "1 evento" : `${events.total} eventos`} {filtered ? "com esses filtros" : "nesta situação"}
           {events.pageCount > 1 && ` · página ${events.page} de ${events.pageCount}`}.
         </p>
+        {tab === "HIDDEN" && <DeleteHiddenPastButton count={hiddenPast} max={PURGE_PAST_MAX} />}
         {tab === "PUBLISHED" && (
           <dl className="mb-3 grid max-w-xl grid-cols-3 gap-3 text-center" aria-label="Números dos eventos publicados">
             <div className="rounded-2xl border border-border bg-card p-3 shadow-card">

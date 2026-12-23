@@ -49,9 +49,7 @@ export async function signUpForOrganizer(page: Page, email: string, name = "Pess
   await page.getByLabel("Nome", { exact: true }).fill(firstName);
   await page.getByLabel("Sobrenome", { exact: true }).fill(lastName.join(" ") || "Teste");
   await page.getByLabel("E-mail", { exact: true }).fill(email);
-  await page.getByLabel("Confirmar e-mail", { exact: true }).fill(email);
   await page.getByLabel("Senha", { exact: true }).fill("Cadastro#E2e2468");
-  await page.getByLabel("Confirmar senha", { exact: true }).fill("Cadastro#E2e2468");
   await acceptSignupTerms(page);
   await page.getByRole("button", { name: "Criar conta" }).click();
   // Conta nova confirma o e-mail antes de seguir para o cadastro de organizador.

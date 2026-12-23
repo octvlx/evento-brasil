@@ -4,14 +4,13 @@ import { acceptSignupTerms } from "./helpers";
 const FIRST = "Primeira#E2e2468";
 const SECOND = "Segunda#E2e1357";
 
-test("cadastro: confirmação de e-mail e senha, requisitos; troca em Minha conta troca em Minha conta com senha atual e login com a nova", async ({ page }) => {
+test("cadastro pede e-mail e senha uma vez só e mostra os requisitos; troca em Minha conta com senha atual e login com a nova", async ({ page }) => {
   const email = `senha-e2e+${Date.now()}@test.local`;
   await page.goto("/registrar");
   await page.getByLabel("Nome", { exact: true }).fill("Pessoa");
   await page.getByLabel("Sobrenome", { exact: true }).fill("Senha Teste");
   await page.getByLabel("E-mail", { exact: true }).fill(email);
-  // E-mail redigitado com erro de digitação: o cadastro não envia.
-  await page.getByLabel("Confirmar e-mail", { exact: true }).fill(email.replace("@test.local", "@test.locla"));
+  await expect(page.getByLabel(/^Confirmar/)).toHaveCount(0);
 
   // Lista de requisitos atualiza enquanto digita; o botão de olho mostra a senha.
   const password = page.getByLabel("Senha", { exact: true });
@@ -23,16 +22,13 @@ test("cadastro: confirmação de e-mail e senha, requisitos; troca em Minha cont
   await page.getByRole("button", { name: "Mostrar senha" }).first().click();
   await expect(password).toHaveAttribute("type", "text");
 
-  // Confirmação diferente: o formulário não envia.
-  await page.getByLabel("Confirmar senha", { exact: true }).fill("Outra#Coisa999");
   await acceptSignupTerms(page);
-  await page.getByRole("button", { name: "Criar conta", exact: true }).click();
-  await expect(page.getByText("As senhas não coincidem.")).toBeVisible();
-  await expect(page.getByText("Os e-mails não coincidem.")).toBeVisible();
-  await page.getByLabel("Confirmar e-mail", { exact: true }).fill(email);
-  await page.getByLabel("Confirmar senha", { exact: true }).fill(FIRST);
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/cadastro.png`, fullPage: true });
   await page.getByRole("button", { name: "Criar conta", exact: true }).click();
   await page.waitForURL(/\/confirmar-email/);
+  // Quem errou o e-mail vê o endereço na tela e pode refazer o cadastro.
+  await expect(page.getByText(`Confirme o acesso a ${email}`)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Criar a conta de novo" })).toHaveAttribute("href", /^\/registrar/);
 
   await page.goto("/minha-conta");
   const security = page.getByTestId("account-security");
