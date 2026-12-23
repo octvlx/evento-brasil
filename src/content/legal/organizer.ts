@@ -7,16 +7,16 @@ import type { LegalDocument } from "./types";
 export const ORGANIZER_TERMS: LegalDocument = {
   kind: "ORGANIZER",
   title: "Termos para organizadores",
-  version: "1.1",
+  version: "1.2",
   path: "/termos-organizador",
-  updatedAt: "2026-11-27",
+  updatedAt: "2026-12-23",
   sections: [
     {
       title: "1. Partes e objeto",
       blocks: [
         COMPANY_IDENTIFICATION,
         "Estes termos são o contrato entre a TICKET24 e a pessoa física ou jurídica que cadastra uma organização para publicar eventos e vender ingressos na plataforma (\"organizador\"). Quem envia o cadastro declara ter poderes para aceitá-los em nome da organização.",
-        "A TICKET24 oferece ao organizador: página do evento, venda de ingressos, intermediação do pagamento com divisão automática dos valores, emissão de ingressos com QR code dinâmico, ferramentas de equipe e de check-in, relatórios e atendimento aos compradores sobre transferências, cancelamentos e reembolsos.",
+        "A TICKET24 oferece ao organizador: página do evento, venda de ingressos, intermediação do pagamento com divisão automática dos valores, emissão de ingressos com QR code, ferramentas de equipe e de check-in, relatórios e atendimento aos compradores sobre transferências, cancelamentos e reembolsos.",
         "Estes termos se somam aos Termos de uso e à Política de Privacidade, que o organizador também aceita como usuário.",
       ],
     },
@@ -73,7 +73,10 @@ export const ORGANIZER_TERMS: LegalDocument = {
     {
       title: "8. Ingressos, portaria e transferências",
       blocks: [
-        "A entrada só é válida pelo QR code dinâmico lido no leitor da TICKET24 por membro autorizado da equipe. Impressões, capturas de tela e o PDF do ingresso não valem como entrada. O organizador orienta a equipe de portaria e garante conexão adequada no local.",
+        "Em regra, a entrada é feita pelo QR code dinâmico do ingresso, lido no leitor da TICKET24 por membro autorizado da equipe. Impressões, capturas de tela e o PDF do ingresso não valem como entrada, salvo na exceção abaixo.",
+        "PDF com QR fixo: o organizador pode ativar essa opção em cada evento. Nesse caso, o PDF do ingresso também vale na entrada, impresso ou no celular. Ao ativá-la, o organizador assume o risco de uma cópia do PDF ser apresentada por outra pessoa: só a primeira leitura válida do ingresso é aceita, e quem chegar depois, mesmo sendo o titular, é recusado pelo leitor. Depois que houver ingressos vendidos ou reservados, a opção ainda pode ser ativada, mas não desativada.",
+        "Entrada sem QR: quando o titular não consegue apresentar o QR, o dono, os administradores e os gerentes de eventos da organização podem localizar o ingresso no sistema e liberar a entrada. A equipe de portaria só pode fazer isso nos eventos em que o organizador permitir. Quem libera precisa conferir um documento com foto do titular e informar o motivo; a entrada fica registrada com o motivo e o responsável. Essa opção depende de internet.",
+        "O organizador orienta a equipe de portaria e garante conexão adequada no local. No modo offline do leitor, cada aparelho só conhece as próprias leituras até a conexão voltar, e por isso o mesmo ingresso pode ser aceito em aparelhos diferentes.",
         "O organizador define, dentro dos limites da plataforma, o prazo para transferência de titularidade e quantas transferências cada ingresso admite. A transferência é sempre gratuita para o comprador.",
       ],
     },
@@ -113,6 +116,8 @@ export const ORGANIZER_TERMS: LegalDocument = {
     },
   ],
   reviewNotes: [
+    "Novo aceite: a seção 12 diz que a versão nova será apresentada ao organizador para aceite, mas o sistema só registra o aceite no cadastro da organização (ou no reenvio de cadastro recusado). Falta o fluxo para as organizações já cadastradas; avaliar também se a versão nova vale para elas sem esse aceite.",
+    "PDF com QR fixo (seção 8): confirmar a redação do risco assumido pelo organizador e o efeito perante o comprador que perder a entrada por uma cópia.",
     "Organizador como controlador independente (e não operador) dos dados dos participantes: confirmar a qualificação e se é preciso um acordo de tratamento de dados à parte.",
     "Cobrança de saldo devedor não compensado e indenização (seção 11): avaliar a redação e se cabe cláusula penal ou garantia.",
     "Limitação de responsabilidade da TICKET24 perante o organizador (relação entre empresas): confirmar o alcance.",
