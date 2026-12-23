@@ -24,7 +24,7 @@ vi.mock("@/server/payments/mercadopago-oauth", () => ({
 }));
 
 import { MercadoPagoAdapter, WEBHOOK_TS_TOLERANCE_MS } from "@/server/payments/mercadopago";
-import { PaymentNotStartedError, ProviderRejectedError } from "@/server/payments/types";
+import { PaymentNotStartedError, PaymentNotYetFoundError, ProviderRejectedError } from "@/server/payments/types";
 
 const db = {
   payment: { findUnique: vi.fn(), findFirst: vi.fn() },
@@ -62,9 +62,9 @@ afterEach(() => {
 });
 
 describe("Mercado Pago Checkout Pro adapter", () => {
-  it("creates an idempotent PIX-only marketplace preference and returns the init_point checkout URL", async () => {
+  it("creates an idempotent card marketplace preference and returns the init_point checkout URL", async () => {
     vi.mocked(fetch)
-      .mockResolvedValueOnce(Response.json([{ id: "pix" }, { id: "visa" }]))
+      .mockResolvedValueOnce(Response.json([{ id: "pix", payment_type_id: "bank_transfer" }, { id: "visa", payment_type_id: "credit_card" }]))
       .mockResolvedValueOnce(Response.json({
         id: "preference-123",
         init_point: "https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=live",
@@ -75,7 +75,7 @@ describe("Mercado Pago Checkout Pro adapter", () => {
       paymentId: "local-payment",
       orderId: "local-order",
       amountCents: 5000,
-      method: "PIX",
+      method: "CREDIT_CARD",
       description: "Evento",
       payer: { email: "buyer@example.com", name: "Buyer" },
       expiresAt: new Date(Date.now() + 15 * 60_000),
@@ -100,7 +100,7 @@ describe("Mercado Pago Checkout Pro adapter", () => {
     const body = JSON.parse(String(init?.body));
     expect(body.external_reference).toBe("local-payment");
     expect(body.marketplace_fee).toBe(5);
-    expect(body.payment_methods.excluded_payment_methods).toEqual([{ id: "visa" }]);
+    expect(body.payment_methods.excluded_payment_methods).toEqual([{ id: "pix" }]);
     expect(body.notification_url).toBe("https://events.example/api/webhooks/mercadopago");
     expect(body.payer).toEqual({ email: "buyer@example.com" });
   });
@@ -108,13 +108,13 @@ describe("Mercado Pago Checkout Pro adapter", () => {
   it("opens the sandbox checkout only for sellers connected with TEST- credentials", async () => {
     oauth.getForOrganization.mockResolvedValue("TEST-seller-access-token");
     vi.mocked(fetch)
-      .mockResolvedValueOnce(Response.json([{ id: "pix" }]))
+      .mockResolvedValueOnce(Response.json([{ id: "visa", payment_type_id: "credit_card" }]))
       .mockResolvedValueOnce(Response.json({
         id: "preference-123",
         init_point: "https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=live",
         sandbox_init_point: "https://sandbox.mercadopago.com.br/checkout/v1/redirect?pref_id=test",
       }));
-    const result = await adapter().createPayment(pixInput());
+    const result = await adapter().createPayment({ ...pixInput(), method: "CREDIT_CARD" });
     expect(result.checkoutUrl).toBe("https://sandbox.mercadopago.com.br/checkout/v1/redirect?pref_id=test");
   });
 
@@ -167,7 +167,7 @@ describe("Mercado Pago Checkout Pro adapter", () => {
     expect(body.payment_methods.installments).toBe(1);
   });
 
-  it("card: offers up to MERCADO_PAGO_MAX_INSTALLMENTS; PIX never gets installments", async () => {
+  it("card: offers up to MERCADO_PAGO_MAX_INSTALLMENTS", async () => {
     envOverrides.MERCADO_PAGO_MAX_INSTALLMENTS = 12;
     const methods = [
       { id: "pix", payment_type_id: "bank_transfer" },
@@ -177,17 +177,12 @@ describe("Mercado Pago Checkout Pro adapter", () => {
     const preference = { id: "pref", init_point: "https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=z" };
     vi.mocked(fetch)
       .mockResolvedValueOnce(Response.json(methods))
-      .mockResolvedValueOnce(Response.json(preference))
-      .mockResolvedValueOnce(Response.json(methods))
       .mockResolvedValueOnce(Response.json(preference));
     await adapter().createPayment({ ...pixInput(), method: "CREDIT_CARD" });
-    await adapter().createPayment(pixInput());
     const card = JSON.parse(String(vi.mocked(fetch).mock.calls[1][1]?.body));
-    const pix = JSON.parse(String(vi.mocked(fetch).mock.calls[3][1]?.body));
     expect(card.payment_methods.installments).toBe(12);
     // O valor cobrado no pedido não muda com as parcelas: os juros ficam com o Mercado Pago.
-    expect(card.items[0].unit_price).toBe(pix.items[0].unit_price);
-    expect(pix.payment_methods.installments).toBeUndefined();
+    expect(card.items[0].unit_price).toBe(10);
   });
 
   it("card: refuses before any charge when the seller has no cards", async () => {
@@ -197,20 +192,90 @@ describe("Mercado Pago Checkout Pro adapter", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
-  it("PIX: checkout with PIX only (cards excluded, balance kept)", async () => {
-    vi.mocked(fetch)
-      .mockResolvedValueOnce(Response.json([
-        { id: "pix", payment_type_id: "bank_transfer" },
-        { id: "visa", payment_type_id: "credit_card" },
-        { id: "account_money", payment_type_id: "account_money" },
-      ]))
-      .mockResolvedValueOnce(Response.json({ id: "pref", init_point: "https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=y" }));
-    await adapter().createPayment(pixInput());
-    const body = JSON.parse(String(vi.mocked(fetch).mock.calls[1][1]?.body));
-    expect(body.payment_methods.excluded_payment_methods).toEqual([{ id: "visa" }]);
-    expect(body.payment_methods.excluded_payment_types).toEqual([{ id: "credit_card" }]);
-    expect(body.payment_methods.installments).toBeUndefined();
+  const pixResponse = (overrides: Record<string, unknown> = {}) => paymentResponse({
+    external_reference: "payment",
+    status: "pending",
+    status_detail: "pending_waiting_transfer",
+    transaction_amount: 10,
+    fee_details: [],
+    point_of_interaction: { transaction_data: { qr_code: "000201-copia-e-cola", qr_code_base64: "aW1n", ticket_url: "https://www.mercadopago.com.br/x" } },
+    ...overrides,
+  });
+  const pixMethods = () => Response.json([{ id: "pix", payment_type_id: "bank_transfer" }]);
+
+  it("PIX: creates the payment here (no Checkout Pro) and returns the QR code and copy-paste code", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(pixMethods()).mockResolvedValueOnce(Response.json(pixResponse(), { status: 201 }));
+    const expiresAt = new Date("2026-12-22T20:31:00.000Z");
+    vi.useFakeTimers({ now: new Date("2026-12-22T20:00:00.000Z"), toFake: ["Date"] });
+    try {
+      const result = await adapter().createPayment({
+        ...pixInput(),
+        expiresAt,
+        payer: { email: "buyer@example.com", name: " Maria da Silva " },
+        marketplace: { organizationId: "org", sellerAccountId: null, applicationFeeCents: 107 },
+      });
+      expect(result).toEqual({
+        providerPaymentId: "987",
+        status: "PENDING",
+        rawStatus: "pending:pending_waiting_transfer",
+        pixCopyPaste: "000201-copia-e-cola",
+        pixQrCodeBase64: "aW1n",
+        expiresAt,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
     expect(fetch).toHaveBeenCalledTimes(2);
+    const [url, init] = vi.mocked(fetch).mock.calls[1];
+    expect(String(url)).toBe("https://api.mercadopago.com/v1/payments");
+    expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer seller-access-token");
+    expect(new Headers(init?.headers).get("X-Idempotency-Key")).toBe("key");
+    expect(JSON.parse(String(init?.body))).toEqual({
+      transaction_amount: 10,
+      description: "Event",
+      payment_method_id: "pix",
+      external_reference: "payment",
+      notification_url: "https://events.example/api/webhooks/mercadopago",
+      // Mesmo instante de expiresAt, com o fuso explícito.
+      date_of_expiration: "2026-12-22T17:31:00.000-03:00",
+      application_fee: 1.07,
+      payer: { email: "buyer@example.com", first_name: "Maria", last_name: "da Silva" },
+    });
+  });
+
+  it("PIX: a 400/422 is definitive (another attempt is allowed); a response for another charge is not trusted", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (const status of [400, 422]) {
+      vi.mocked(fetch).mockResolvedValueOnce(pixMethods()).mockResolvedValueOnce(Response.json({ error: "bad_request" }, { status }));
+      await expect(adapter().createPayment(pixInput())).rejects.toMatchObject({ name: "PaymentNotStartedError", reason: "PIX_REJECTED" });
+    }
+    for (const wrong of [{ external_reference: "other" }, { transaction_amount: 9 }]) {
+      vi.mocked(fetch).mockResolvedValueOnce(pixMethods()).mockResolvedValueOnce(Response.json(pixResponse(wrong)));
+      const error = await adapter().createPayment(pixInput()).catch((e: unknown) => e);
+      expect(error).toMatchObject({ code: "PROVIDER_ERROR" });
+      expect(error).not.toBeInstanceOf(PaymentNotStartedError);
+    }
+  });
+
+  it("PIX with a lost response: recovers the QR by our reference; absence is only definitive a day after it expires", async () => {
+    const attempt = (createdAt: Date, method = "PIX") => vi.mocked(db.payment.findUnique).mockResolvedValue({ id: "payment", method, createdAt, providerPreferenceId: null, order: { organizationId: "org" } } as never);
+    attempt(new Date());
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(Response.json({ results: [{ id: 987 }] }))
+      .mockResolvedValueOnce(Response.json(pixResponse()));
+    expect(await adapter().findPaymentByReference("key")).toMatchObject({ providerPaymentId: "987", status: "PENDING", pixCopyPaste: "000201-copia-e-cola" });
+
+    vi.mocked(fetch).mockImplementation(async () => Response.json({ results: [] }));
+    await expect(adapter().findPaymentByReference("key")).rejects.toBeInstanceOf(PaymentNotYetFoundError);
+    attempt(new Date(Date.now() - 25 * 60 * 60_000));
+    expect(await adapter().findPaymentByReference("key")).toBeNull();
+
+    // Cartão sem preferência continua inconclusivo.
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    attempt(new Date(0), "CREDIT_CARD");
+    const error = await adapter().findPaymentByReference("key").catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: "PROVIDER_ERROR" });
+    expect(error).not.toBeInstanceOf(PaymentNotYetFoundError);
   });
 
   it("refuses before any charge when the seller account is not usable or the method check fails", async () => {
@@ -224,7 +289,7 @@ describe("Mercado Pago Checkout Pro adapter", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps a failed preference creation as an uncertain provider error", async () => {
+  it("keeps a failed PIX creation as an uncertain provider error", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.mocked(fetch)
       .mockResolvedValueOnce(Response.json([{ id: "pix" }]))

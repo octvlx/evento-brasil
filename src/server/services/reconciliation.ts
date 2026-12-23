@@ -222,9 +222,17 @@ export async function reconcileOrderPayments(db: Db, adapter: PaymentProviderAda
         if (snapshot) outcome = await applyPaymentSnapshot(db, adapter, snapshot);
       } else if (p.providerPaymentId && p.status === "PENDING") {
         outcome = await syncPaymentFromProvider(db, adapter, p.providerPaymentId);
+      } else if (!p.providerPaymentId && p.status === "PENDING" && p.method === "PIX" && p.failureReason && adapter.findPaymentByReference) {
+        // A resposta da criação do PIX se perdeu: se a cobrança existe, recupera o QR code.
+        const snapshot = await adapter.findPaymentByReference(p.idempotencyKey);
+        if (snapshot) {
+          await db.payment.updateMany({ where: { id: p.id, status: "PENDING", providerPaymentId: null }, data: { providerPaymentId: snapshot.providerPaymentId, providerRawStatus: snapshot.rawStatus, failureReason: null } });
+          outcome = await applyPaymentSnapshot(db, adapter, snapshot);
+        }
       }
       if (outcome && !NO_PROGRESS.includes(outcome) && result !== "unavailable") result = "updated";
     } catch (err) {
+      if (err instanceof PaymentNotYetFoundError) continue;
       result = "unavailable";
       financeLog("warn", "reconciliation.order_check_failed", { orderId, paymentId: p.id }, { message: String(err).slice(0, 300) });
     }

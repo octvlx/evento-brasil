@@ -11,6 +11,7 @@ import { CheckoutPanel } from "@/features/orders/checkout-panel";
 import { db } from "@/server/db";
 import { requireUser } from "@/server/auth/current";
 import { getOrderForBuyer } from "@/server/services/orders";
+import { PendingPoller } from "@/features/orders/order-actions";
 import { AdTracking } from "@/features/tracking/ad-tracking";
 import { checkoutStep } from "@/features/orders/status-view";
 import { formatEventDateTime } from "@/lib/datetime";
@@ -70,7 +71,10 @@ async function Checkout({ params }: { params: Promise<{ orderId: string }> }) {
         {getPaymentAdapter().supportedMethods.length === 0 ? (
           <Alert variant="warning">O pagamento está temporariamente indisponível. Nenhuma nova cobrança será iniciada.</Alert>
         ) : confirmingPayment ? (
-          <Alert variant="warning">Estamos confirmando seu pagamento. Acompanhe o pedido antes de tentar novamente.</Alert>
+          <Alert variant="warning">
+            Estamos confirmando seu pagamento. Não tente de novo: esta página se atualiza sozinha.
+            <PendingPoller orderId={order.id} />
+          </Alert>
         ) : <CheckoutPanel
           orderId={order.id}
           expiresAt={order.expiresAt.toISOString()}

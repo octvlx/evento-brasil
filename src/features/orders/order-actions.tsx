@@ -8,10 +8,16 @@ import { formatBRL } from "@/lib/money";
 import { refreshPaymentStatusAction, requestRefundAction } from "./actions";
 import { RefundTicketList, type RefundableTicket } from "./refund-ticket-list";
 
+/** Um passo a cada 3 s: ritmo normal até 6 min; depois, reduzido até 36 min. */
+const FAST_TICKS = 120;
+const MAX_TICKS = 720;
+
 /**
  * Reconsulta o provedor enquanto o pedido está pendente (nunca confia no redirect):
  * logo ao abrir (com o id devolvido pelo Checkout Pro, se houver) e depois a cada 12 s
- * por até 6 min; nos intervalos, só relê o banco.
+ * por até 6 min; nos intervalos, só relê o banco. Depois segue mais devagar (banco a cada
+ * 15 s, provedor a cada 1 min) até 36 min, o que cobre a validade do PIX. Ao voltar do app
+ * do banco (a aba fica parada no celular), confere na hora.
  */
 export function PendingPoller({ orderId, returnedPaymentId }: { orderId: string; returnedPaymentId?: string | null }) {
   const router = useRouter();
@@ -21,16 +27,32 @@ export function PendingPoller({ orderId, returnedPaymentId }: { orderId: string;
     let n = 0;
     const tick = async () => {
       n++;
+      if (n > FAST_TICKS) {
+        if (n % 20 === 0) setCheck(await refreshPaymentStatusAction(orderId));
+        else if (n % 5 === 0) router.refresh();
+        return;
+      }
       if (n === 1) setCheck(await refreshPaymentStatusAction(orderId, returnedPaymentId ?? undefined));
       else if (n % 4 === 0) setCheck(await refreshPaymentStatusAction(orderId));
       else router.refresh();
     };
     void tick();
     const t = setInterval(() => {
-      if (n > 120) return clearInterval(t);
+      if (n >= MAX_TICKS) return clearInterval(t);
       void tick();
     }, 3000);
-    return () => clearInterval(t);
+    let lastReturn = 0;
+    const onVisible = () => {
+      // No máximo uma consulta a cada 5 s, para trocar de aba não gastar o limite.
+      if (document.visibilityState !== "visible" || Date.now() - lastReturn < 5000) return;
+      lastReturn = Date.now();
+      void refreshPaymentStatusAction(orderId).then(setCheck);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [orderId, returnedPaymentId, router]);
   return (
     <div className="mt-4 flex flex-wrap items-center gap-3 text-sm" aria-live="polite">
