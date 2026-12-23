@@ -104,7 +104,7 @@ export function helpTopics(): HelpTopic[] {
           id: "pix-expirou",
           question: "O código PIX expirou antes de eu pagar. E agora?",
           answer: [
-            `O código PIX vale por cerca de ${PIX_VALIDITY_MINUTES} minutos depois de gerado, e os ingressos ficam reservados durante a contagem na tela. Depois disso, não pague o código.`,
+            `O código PIX vale por cerca de ${PIX_VALIDITY_MINUTES} minutos depois de gerado, e os ingressos ficam reservados durante a contagem na tela. Se o código vencer antes de você pagar, nada é cobrado: gere um novo pedido e não pague o código antigo.`,
             "Volte à página do evento e faça um pedido novo, que gera outro código. Se você pagou no último instante, veja a pergunta sobre pedido expirado logo abaixo.",
           ],
           links: [{ href: "#pedido-expirou", label: "O meu pedido expirou" }],
