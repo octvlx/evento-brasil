@@ -7,9 +7,9 @@ import type { LegalDocument } from "./types";
 export const PRIVACY_POLICY: LegalDocument = {
   kind: "PRIVACY",
   title: "Política de privacidade",
-  version: "1.1",
+  version: "1.2",
   path: "/privacidade",
-  updatedAt: "2026-12-22",
+  updatedAt: "2026-12-23",
   sections: [
     {
       title: "1. Quem trata seus dados",
