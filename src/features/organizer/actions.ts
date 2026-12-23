@@ -24,7 +24,7 @@ import { createCoupon, createOrganizationCoupon, deleteCoupon, setCouponDisabled
 import { createTrackingLink, setTrackingLinkArchived } from "@/server/services/tracking-links";
 import { setEventAdTracking } from "@/server/services/ad-tracking";
 import type { AdTrackingInput } from "@/lib/ad-tracking-schema";
-import { recordAcceptance } from "@/server/services/terms";
+import { acceptOrganizerTerms, recordAcceptance } from "@/server/services/terms";
 import { platformPixelAccepted, sendMetaServerEvent } from "@/server/services/meta-conversions";
 import { createEvent, deleteTicketType, duplicateEvent, submitEventForPublication, unpublishEvent, updateEvent, upsertTicketType } from "@/server/services/events";
 import { extendEventChangeWindow } from "@/server/services/event-changes";
@@ -70,6 +70,18 @@ async function recordOrganizerTerms(userId: string, organizationId: string) {
   const h = await headers();
   const ip = await clientIp(h);
   await recordAcceptance(db, userId, ["ORGANIZER"], { context: "ORGANIZER_SIGNUP", organizationId, ip, userAgent: h.get("user-agent") });
+}
+
+/** Aceite da versão nova dos Termos para organizadores (organização já cadastrada). O serviço exige `org:manage` nela. */
+export async function acceptOrganizerTermsAction(organizationId: string, termsVersionId: string): Promise<ActionResult> {
+  const user = await requireUser("/organizador");
+  const res = await toActionResult(async () => {
+    const h = await headers();
+    await acceptOrganizerTerms(db, user, String(organizationId), String(termsVersionId), { ip: await clientIp(h), userAgent: h.get("user-agent") });
+    return undefined;
+  });
+  if (res.ok) refresh();
+  return res;
 }
 
 /**

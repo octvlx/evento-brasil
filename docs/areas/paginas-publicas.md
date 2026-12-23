@@ -61,6 +61,13 @@ Testes: unidade em `tests/unit/order-status-view.test.ts`; E2E em
   `ORGANIZER_SIGNUP` com a organização; o formulário (área `area-organizador`) ganhou só
   uma linha "Ao enviar, você aceita os termos para organizadores". Um checkbox
   explícito fica para a área dona do formulário.
+- Organização já cadastrada, versão nova de `ORGANIZER`: `OrganizerTermsNotice` pede o
+  aceite na visão geral, no cadastro de evento e na gestão do rascunho.
+  `acceptOrganizerTerms` exige `org:manage`, confere a versão que a pessoa viu e grava um
+  `REACCEPT` por organização (trava `terms-org:<id>`) com auditoria
+  `terms.organizer_accepted`. Até o aceite, só `submitEventForPublication` é recusado
+  (`TERMS_REQUIRED`); portaria, reembolsos, vendas, edição e moderação de evento já
+  enviado não dependem dele.
 - **Sem `TermsVersion` no banco** (seed de termos ausente): nada a aceitar; cadastro e
   compra seguem sem gravar e o servidor avisa no log. Em produção, publicar as versões
   antes de abrir o cadastro.

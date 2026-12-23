@@ -17,6 +17,7 @@ import { EVENT_IMAGE_MIN_SIDE, listEventImages, MAX_EVENT_IMAGES } from "@/serve
 import { CouponsManager } from "@/features/organizer/coupons-manager";
 import { TrackingLinksManager } from "@/features/organizer/tracking-links-manager";
 import { AdTrackingForm } from "@/features/organizer/ad-tracking-form";
+import { OrganizerTermsNotice } from "@/features/organizer/organizer-terms-notice";
 import { eventFormOptions } from "@/features/organizer/form-data";
 import { db } from "@/server/db";
 import { env } from "@/server/env";
@@ -99,6 +100,7 @@ async function Content({ params }: { params: Promise<{ id: string }> }) {
           </div>
         }
       />
+      {status === "DRAFT" && <OrganizerTermsNotice org={org} canAccept={can("org:manage")} />}
       <div className="mb-6 flex flex-wrap items-center gap-3">
         <Badge variant={st.tone === "success" ? "success" : st.tone === "warning" ? "warning" : st.tone === "danger" ? "danger" : "default"}>{st.label}</Badge>
         {event.moderationNote && <span className="text-sm text-destructive">Moderação: {event.moderationNote}</span>}

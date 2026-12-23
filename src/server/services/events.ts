@@ -23,6 +23,7 @@ import { halfPriceSnapshot, loadHalfPriceStateTx } from "./half-price";
 import { notifyEventChangeInBackground } from "./notifications";
 import { enqueueEventSuspensionEmailsTx } from "../email/events";
 import { ticketsHeldByAccount } from "./orders";
+import { assertOrganizerTermsAccepted } from "./terms";
 
 /** Transições permitidas do ciclo de vida do evento. */
 export const EVENT_TRANSITIONS: Record<EventStatus, readonly EventStatus[]> = {
@@ -428,6 +429,8 @@ export async function submitEventForPublication(db: Db, actor: Actor, eventId: s
     // Idempotente: um segundo envio (clique repetido) devolve o estado atual.
     if (event.status === target) return event;
     assertEventTransition(event.status, target);
+    // Versão nova dos Termos para organizadores: publicar exige o aceite da organização.
+    await assertOrganizerTermsAccepted(tx, organizationId);
     const updated = await tx.event.update({
       where: { id: eventId },
       data: { status: target, publishedAt: target === "PUBLISHED" ? new Date() : null, moderationNote: null },
