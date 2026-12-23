@@ -4,9 +4,26 @@
 mas ainda precisa de validação ponta a ponta no sandbox. Isso não certifica
 elegibilidade comercial, split, webhooks ou reembolsos em produção.
 
+**PIX no próprio site (dezembro de 2026):** o PIX não usa mais o Checkout Pro. O servidor
+cria o pagamento em `POST /v1/payments` (`payment_method_id: "pix"`) com o token do
+vendedor, e `/checkout/<id>` mostra o QR code e o copia e cola. A página consulta o
+pagamento e abre os ingressos sozinha. O cartão continua no Checkout Pro.
+
+- A comissão do split vai em `application_fee` (na preferência, `marketplace_fee`).
+- O código vale 30 minutos (`PIX_VALIDITY_MINUTES`), o mínimo do Mercado Pago, mais 1 de
+  folga. Ao gerá-lo, a reserva do pedido é estendida até o mesmo horário, com teto de
+  `RESERVATION_MINUTES` + 31 min desde a criação do pedido. `RESERVATION_MINUTES` não muda.
+- Resposta 400/422 encerra a tentativa (`PIX_REJECTED`) e permite outra. Timeout e 5xx
+  ficam incertos: a busca por `external_reference` recupera o QR code.
+- PIX pendentes criados antes da mudança (com `checkoutUrl`) seguem pelo Checkout Pro.
+- O Mercado Pago envia ao comprador um e-mail de "pagamento pendente" quando o código é
+  gerado; não há opção documentada para desligar.
+- **A validar com um PIX real de valor mínimo:** QR code, confirmação automática, comissão
+  no painel e reembolso.
+
 O adaptador anuncia zero métodos se faltarem credenciais OAuth, chave de
 criptografia ou segredo de assinatura dos webhooks. Quando configurado, oferece
-PIX e cartão (crédito, débito e pré-pago) pelo Checkout Pro; o comprador é redirecionado à página hospedada
+PIX no site e cartão (crédito, débito e pré-pago) pelo Checkout Pro; no cartão, o comprador é redirecionado à página hospedada
 do Mercado Pago. O provedor permanece selecionado explicitamente por
 `PAYMENT_PROVIDER`; o padrão continua sendo `simulated`.
 
@@ -72,7 +89,7 @@ Contrato em `src/server/payments/types.ts`:
 
 | Método | Uso |
 | --- | --- |
-| `createPayment` | Cria preferência Checkout Pro somente para PIX, com referência externa = `Payment.id`, valor, prazo, chave de idempotência, conta OAuth do vendedor e `marketplace_fee`. |
+| `createPayment` | PIX: cria o pagamento em `/v1/payments`. Cartão: cria preferência Checkout Pro. Ambos com referência externa = `Payment.id`, valor, prazo, chave de idempotência, conta OAuth do vendedor e comissão do split. |
 | `getPayment` | **Fonte da verdade.** Todo webhook verificado dispara esta consulta antes de qualquer transição. |
 | `refundPayment` | Estorno do valor solicitado com chave de idempotência. |
 | `verifyWebhook` | Valida a assinatura e extrai id do evento e do pagamento. |
@@ -89,8 +106,8 @@ oficial do Mercado Pago no servidor; nenhum dado de cartão passa pelo projeto.
    access token OAuth do vendedor. Confirmar elegibilidade e valores no sandbox
    e com o time comercial; a tarifa do Mercado Pago é descontada antes da
    comissão do marketplace.
-3. **PIX** — preferência PIX-only, expiração alinhada à reserva e checkout
-   hospedado implementados; falta validar a criação e o pagamento no sandbox.
+3. **PIX** — gerado no site, com a reserva alinhada à validade do código; falta
+   validar com um PIX real de valor mínimo.
 4. **Cartão** — tokenização no cliente (SDK/Brick oficial; nunca trafegar PAN
    pelo nosso servidor), parcelamento e tratamento de 3DS/antifraude.
 5. **Status** — mapeamento implementado; confrontar `status`/`status_detail`
@@ -231,8 +248,7 @@ oferece PIX: cadastre uma chave PIX na conta Mercado Pago ou conecte outra.
 pré-pago; boleto sai por `excluded_payment_types` e PIX por
 `excluded_payment_methods`. O crédito parcela até `MERCADO_PAGO_MAX_INSTALLMENTS`
 (padrão 1 = só à vista; ver "Parcelamento" abaixo). Sem cartão na conta, a tentativa é
-recusada antes de qualquer cobrança (`CARD_UNAVAILABLE`). Com PIX, a
-preferência aceita só PIX. Em ambos, o saldo em conta (`account_money`) não
+recusada antes de qualquer cobrança (`CARD_UNAVAILABLE`). O PIX não usa preferência. No cartão, o saldo em conta (`account_money`) não
 pode ser excluído e sempre aparece. Uma tentativa pendente com página do
 Mercado Pago é reaproveitada se o comprador clicar de novo no mesmo método;
 trocar de método exige a tentativa anterior terminar ou expirar.
@@ -243,9 +259,9 @@ real e conectar um vendedor de teste faz o checkout falhar ao enviar o cartão,
 sem criar pagamento. Contas de teste normalmente não têm chave PIX: no sandbox,
 use o cartão; o PIX ponta a ponta é validado com uma compra real de valor mínimo.
 
-**Formas de pagamento:** PIX → só PIX. Cartão → crédito, débito e
+**Formas de pagamento:** PIX → QR code no site. Cartão → crédito, débito e
 pré-pago; boleto fica de fora (compensação maior que a reserva). O saldo
-Mercado Pago aparece sempre (não pode ser excluído).
+Mercado Pago aparece sempre no cartão (não pode ser excluído).
 
 **Parcelamento:** `MERCADO_PAGO_MAX_INSTALLMENTS` (1 a 12, padrão 1) vira
 `payment_methods.installments` da preferência: o máximo de parcelas oferecido no

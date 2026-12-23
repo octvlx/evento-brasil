@@ -10,10 +10,12 @@ import {
   getMercadoPagoAccessTokenForUser,
 } from "./mercadopago-oauth";
 import {
+  PIX_VALIDITY_MINUTES,
   PaymentNotStartedError,
   PaymentNotYetFoundError,
   ProviderRejectedError,
   type CreatePaymentInput,
+  type CreatedPayment,
   type PaymentProviderAdapter,
   type ProviderPaymentSnapshot,
   type ProviderPaymentStatus,
@@ -56,9 +58,10 @@ const methodsSchema = z.array(z.object({ id: z.string(), payment_type_id: z.stri
 type SellerMethod = z.infer<typeof methodsSchema>[number];
 
 /**
- * Métodos do Mercado Pago aceitos para o método escolhido no site: PIX → só PIX;
+ * Métodos do Mercado Pago aceitos para o método escolhido no site: PIX → só PIX (gerado
+ * aqui no site, sem Checkout Pro);
  * cartão → crédito (parcelas até `MERCADO_PAGO_MAX_INSTALLMENTS`), débito e pré-pago. Boleto fica de fora (compensação
- * de dias não cabe na reserva de 15 minutos).
+ * de dias não cabe na reserva).
  * O saldo em conta (`account_money`) não pode ser excluído e sempre aparece.
  */
 export const CARD_PAYMENT_TYPES = ["credit_card", "debit_card", "prepaid_card"] as const;
@@ -116,6 +119,10 @@ export async function sellerCheckoutReadiness(db: Db, organizationId: string): P
 }
 const amount = (cents: number) => Number((cents / 100).toFixed(2));
 const cents = (value: number) => Math.round(value * 100);
+/** Folga sobre o mínimo do Mercado Pago: a conferência da conta roda antes de criar o PIX. */
+const PIX_VALIDITY_MARGIN_MS = 60_000;
+/** Data no formato documentado (`yyyy-MM-ddTHH:mm:ss.SSS-03:00`), no horário de Brasília. */
+const providerTimestamp = (date: Date) => new Date(date.getTime() - 3 * 60 * 60_000).toISOString().replace("Z", "-03:00");
 function providerDate(value: string | null | undefined) {
   if (!value) return undefined;
   const date = new Date(value);
@@ -332,6 +339,7 @@ function webhookTimestampMs(ts: string): number | null {
 export class MercadoPagoAdapter implements PaymentProviderAdapter {
   readonly id = "mercadopago";
   readonly isSimulated = false;
+  readonly minPixValidityMs = PIX_VALIDITY_MINUTES * 60_000 + PIX_VALIDITY_MARGIN_MS;
   readonly supportedMethods: readonly ("PIX" | "CREDIT_CARD")[];
 
   constructor(
@@ -350,7 +358,7 @@ export class MercadoPagoAdapter implements PaymentProviderAdapter {
         : [];
   }
 
-  async createPayment(input: CreatePaymentInput) {
+  async createPayment(input: CreatePaymentInput): Promise<CreatedPayment> {
     if (
       !this.supportedMethods.includes(input.method) ||
       !input.marketplace.organizationId ||
@@ -391,6 +399,8 @@ export class MercadoPagoAdapter implements PaymentProviderAdapter {
         : new PaymentNotStartedError("PIX_UNAVAILABLE", "O organizador deste evento ainda não pode receber por PIX. Tente novamente mais tarde ou fale com o organizador.");
     }
 
+    if (!card) return this.createPix(input, accessToken);
+
     const appUrl = new URL(env().APP_URL);
     const returnUrl = new URL(`/pedido/${encodeURIComponent(input.orderId)}`, appUrl).href;
     const now = new Date();
@@ -410,7 +420,7 @@ export class MercadoPagoAdapter implements PaymentProviderAdapter {
         // Máximo de parcelas do crédito (débito/pré-pago não parcelam). Os juros, quando há,
         // o Mercado Pago mostra e cobra do comprador; o valor do pedido continua sendo o
         // `transaction_amount` conferido na confirmação (divergência não emite ingresso).
-        ...(card ? { installments: checkoutMaxInstallments() } : {}),
+        installments: checkoutMaxInstallments(),
       },
       notification_url: new URL("/api/webhooks/mercadopago", appUrl).href,
       back_urls: {
@@ -457,6 +467,57 @@ export class MercadoPagoAdapter implements PaymentProviderAdapter {
     };
   }
 
+  /**
+   * PIX no próprio site: cria o pagamento em `/v1/payments` com o token do vendedor e
+   * devolve o QR code e o copia e cola. A confirmação é a mesma do Checkout Pro (webhook e
+   * consulta autenticada pela nossa referência). `application_fee` é a comissão do split
+   * (na preferência, o campo equivalente é `marketplace_fee`).
+   */
+  private async createPix(input: CreatePaymentInput, accessToken: string): Promise<CreatedPayment> {
+    const [firstName, ...rest] = input.payer.name.trim().split(/\s+/);
+    const body = {
+      transaction_amount: amount(input.amountCents),
+      description: input.description.slice(0, 256),
+      payment_method_id: "pix",
+      external_reference: input.paymentId,
+      notification_url: new URL("/api/webhooks/mercadopago", env().APP_URL).href,
+      date_of_expiration: providerTimestamp(input.expiresAt),
+      ...(input.marketplace.applicationFeeCents > 0 ? { application_fee: amount(input.marketplace.applicationFeeCents) } : {}),
+      payer: {
+        email: input.payer.email,
+        ...(firstName ? { first_name: firstName } : {}),
+        ...(rest.length ? { last_name: rest.join(" ") } : {}),
+      },
+    };
+    let raw: unknown;
+    try {
+      raw = await requestJson("/v1/payments", accessToken, {
+        method: "POST",
+        headers: { "X-Idempotency-Key": input.idempotencyKey },
+        body: JSON.stringify(body),
+      });
+    } catch (error) {
+      // 400/422: o provedor recusou e nada foi criado; o comprador pode tentar de novo.
+      if (error instanceof ProviderRejectedError) {
+        throw new PaymentNotStartedError("PIX_REJECTED", "O Mercado Pago não aceitou gerar este PIX. Tente novamente ou pague com cartão.");
+      }
+      throw error;
+    }
+    const snapshot = toSnapshot(raw);
+    // Resposta de outra cobrança nunca pode virar o QR deste pedido: fica incerta.
+    if (snapshot.externalReference !== input.paymentId || snapshot.amountCents !== input.amountCents) {
+      throw lookupFailure("pix_response_mismatch", { paymentId: input.paymentId });
+    }
+    return {
+      providerPaymentId: snapshot.providerPaymentId,
+      status: snapshot.status,
+      rawStatus: snapshot.rawStatus,
+      pixCopyPaste: snapshot.pixCopyPaste,
+      pixQrCodeBase64: snapshot.pixQrCodeBase64,
+      expiresAt: snapshot.expiresAt ?? input.expiresAt,
+    };
+  }
+
   async getPayment(
     providerPaymentId: string,
     context: { organizationId?: string; providerAccountId?: string } = {},
@@ -482,6 +543,7 @@ export class MercadoPagoAdapter implements PaymentProviderAdapter {
    */
   async findCheckoutPayment(idempotencyKey: string) {
     const { payment, accessToken } = await this.checkoutContext(idempotencyKey);
+    if (!payment.providerPreferenceId) throw lookupFailure("payment_without_preference", { paymentId: payment.id });
     const merchantOrders = merchantOrderSearchSchema.safeParse(await requestJson(
       `/merchant_orders/search?preference_id=${encodeURIComponent(payment.providerPreferenceId)}`,
       accessToken,
@@ -492,39 +554,57 @@ export class MercadoPagoAdapter implements PaymentProviderAdapter {
       if (order.external_reference && order.external_reference !== payment.id) continue;
       for (const candidate of order.payments ?? []) ids.add(candidate.id);
     }
-    if (ids.size === 0) {
-      const search = z.object({
-        results: z.array(z.object({ id: z.union([z.string(), z.number()]).transform(String) }).passthrough()),
-      }).safeParse(await requestJson(
-        `/v1/payments/search?external_reference=${encodeURIComponent(payment.id)}&limit=10`,
-        accessToken,
-      ));
-      if (!search.success) throw lookupFailure("payments_search_unexpected_shape", { paymentId: payment.id });
-      for (const result of search.data.results) ids.add(result.id);
-    }
-    if (ids.size > 10) throw lookupFailure("too_many_candidates", { paymentId: payment.id, candidates: ids.size });
+    if (ids.size === 0) for (const id of await this.searchByReference(payment.id, accessToken)) ids.add(id);
+    return this.bestSnapshot(payment.id, ids, accessToken);
+  }
+
+  private async searchByReference(paymentId: string, accessToken: string) {
+    const search = z.object({
+      results: z.array(z.object({ id: z.union([z.string(), z.number()]).transform(String) }).passthrough()),
+    }).safeParse(await requestJson(
+      `/v1/payments/search?external_reference=${encodeURIComponent(paymentId)}&limit=10`,
+      accessToken,
+    ));
+    if (!search.success) throw lookupFailure("payments_search_unexpected_shape", { paymentId });
+    return search.data.results.map((result) => result.id);
+  }
+
+  private async bestSnapshot(paymentId: string, ids: Set<string>, accessToken: string) {
+    if (ids.size > 10) throw lookupFailure("too_many_candidates", { paymentId, candidates: ids.size });
     if (ids.size === 0) return null;
     const snapshots: ProviderPaymentSnapshot[] = [];
     for (const id of ids) {
       const snapshot = toSnapshot(await requestJson(`/v1/payments/${encodeURIComponent(id)}`, accessToken));
-      if (snapshot.externalReference === payment.id) snapshots.push(snapshot);
+      if (snapshot.externalReference === paymentId) snapshots.push(snapshot);
     }
-    if (snapshots.length === 0) throw lookupFailure("no_candidate_with_reference", { paymentId: payment.id, candidates: ids.size });
+    if (snapshots.length === 0) throw lookupFailure("no_candidate_with_reference", { paymentId, candidates: ids.size });
     // Um checkout pode ter várias tentativas (cartão recusado, depois saldo aprovado):
     // a tentativa que movimentou dinheiro prevalece sobre as recusadas.
     return snapshots.sort((a, b) => SNAPSHOT_PRIORITY[a.status] - SNAPSHOT_PRIORITY[b.status])[0];
   }
 
   async findPaymentByReference(idempotencyKey: string) {
+    const context = await this.checkoutContext(idempotencyKey);
+    if (!context.payment.providerPreferenceId) {
+      // PIX gerado no site: não há preferência, só a nossa referência no pagamento.
+      if (context.payment.method !== "PIX") throw lookupFailure("payment_without_preference", { paymentId: context.payment.id });
+      const ids = new Set(await this.searchByReference(context.payment.id, context.accessToken));
+      const pix = await this.bestSnapshot(context.payment.id, ids, context.accessToken);
+      if (pix) return pix;
+      // A busca pode atrasar: ausência só é definitiva um dia depois de o código vencer.
+      const definitiveAt = new Date(context.payment.createdAt.getTime() + this.minPixValidityMs + 24 * 60 * 60_000);
+      if (Date.now() <= definitiveAt.getTime()) throw new PaymentNotYetFoundError(definitiveAt);
+      return null;
+    }
     const found = await this.findCheckoutPayment(idempotencyKey);
     if (found) return found;
     // Ausência só é definitiva depois que a preferência venceu há mais de um dia.
-    const { payment, accessToken } = await this.checkoutContext(idempotencyKey);
+    const { payment, accessToken } = context;
     const preference = z.object({
       external_reference: z.string(),
       expiration_date_to: z.string().nullish(),
     }).safeParse(await requestJson(
-      `/checkout/preferences/${encodeURIComponent(payment.providerPreferenceId)}`,
+      `/checkout/preferences/${encodeURIComponent(context.payment.providerPreferenceId)}`,
       accessToken,
     ));
     if (!preference.success) throw lookupFailure("preference_unexpected_shape", { paymentId: payment.id });
@@ -543,14 +623,15 @@ export class MercadoPagoAdapter implements PaymentProviderAdapter {
       where: { idempotencyKey },
       select: {
         id: true,
+        method: true,
+        createdAt: true,
         providerPreferenceId: true,
         order: { select: { organizationId: true } },
       },
     });
     if (!payment) throw lookupFailure("payment_not_found");
-    if (!payment.providerPreferenceId) throw lookupFailure("payment_without_preference", { paymentId: payment.id });
     const accessToken = await getMercadoPagoAccessToken(this.db, payment.order.organizationId);
-    return { payment: { id: payment.id, providerPreferenceId: payment.providerPreferenceId }, accessToken };
+    return { payment, accessToken };
   }
 
   async refundPayment(input: {

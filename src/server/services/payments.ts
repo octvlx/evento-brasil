@@ -7,6 +7,7 @@ import { hasEventEnded } from "@/lib/event-lifecycle";
 import { TX_OPTIONS, type Db } from "../db";
 import { audit } from "../audit";
 import { assertActive, type Actor } from "../auth/permissions";
+import { env } from "../env";
 import { AppError, forbidden, invalidState, notFound } from "../errors";
 import { DUPLICATE_PAYMENT_FLAG, PaymentNotStartedError, UNTRACKED_PROVIDER_REFUND_FLAG, type PaymentProviderAdapter, type ProviderPaymentSnapshot, type WebhookRequest } from "../payments/types";
 import { assertCheckoutReviewed } from "./checkout-review";
@@ -81,11 +82,26 @@ export async function startPayment(
         idempotencyKey: `${orderId}:${method}:${attempts + 1}`,
       },
     });
-    return { kind: "new", payment, order } as const;
+    // O provedor pode exigir um prazo mínimo para o código PIX (Mercado Pago: 30 min), maior
+    // que o resto da reserva. A reserva acompanha, para o comprador não pagar um código
+    // válido de ingressos já liberados. O teto impede segurar estoque gerando PIX seguidos.
+    let chargeExpiresAt = order.expiresAt;
+    if (method === "PIX" && adapter.minPixValidityMs) {
+      const pixUntil = Date.now() + adapter.minPixValidityMs;
+      const cap = order.createdAt.getTime() + env().RESERVATION_MINUTES * 60_000 + adapter.minPixValidityMs;
+      const reservedUntil = new Date(Math.max(order.expiresAt.getTime(), Math.min(pixUntil, cap)));
+      if (reservedUntil > order.expiresAt) {
+        // Trava do pedido já obtida: a liberação de vencidos relê expiresAt depois dela.
+        await tx.order.update({ where: { id: orderId }, data: { expiresAt: reservedUntil } });
+        await tx.ticketInventoryReservation.updateMany({ where: { orderId, status: "ACTIVE" }, data: { expiresAt: reservedUntil } });
+      }
+      chargeExpiresAt = new Date(Math.max(reservedUntil.getTime(), pixUntil));
+    }
+    return { kind: "new", payment, order, chargeExpiresAt } as const;
   }, TX_OPTIONS);
   if (decision.kind === "reuse") return guardReusedCheckout(db, adapter, decision.payment);
   if (decision.kind === "await") return awaitPixInFlight(db, decision.paymentId);
-  const { payment, order } = decision;
+  const { payment, order, chargeExpiresAt } = decision;
 
   // Chamada externa FORA da transação; a chave de idempotência torna a repetição segura.
   let created;
@@ -97,7 +113,7 @@ export async function startPayment(
       method,
       description: `${order.event.title} — pedido ${order.publicCode}`,
       payer: { email: order.buyerEmail, name: order.buyerName },
-      expiresAt: order.expiresAt,
+      expiresAt: chargeExpiresAt,
       idempotencyKey: payment.idempotencyKey,
       marketplace: {
         organizationId: order.organizationId,
@@ -129,7 +145,7 @@ export async function startPayment(
       pixCopyPaste: created.pixCopyPaste,
       pixQrCodeBase64: created.pixQrCodeBase64,
       checkoutUrl: created.checkoutUrl,
-      providerExpiresAt: created.expiresAt ?? order.expiresAt,
+      providerExpiresAt: created.expiresAt ?? chargeExpiresAt,
     },
   });
   await audit(db, { actorUserId: actor.id, organizationId: order.organizationId, action: "payment.started", entityType: "Payment", entityId: payment.id, metadata: { method } });

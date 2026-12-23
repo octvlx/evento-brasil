@@ -7,6 +7,7 @@ import { MAX_SEATS_PER_TYPE } from "@/server/services/seats";
 import { OFFLINE_PACKAGE_TTL_MS } from "@/server/services/checkin";
 import { DEFAULT_TRANSFER_POLICY, TRANSFER_ACCEPT_WINDOW_HOURS } from "@/lib/transfer-policy";
 import { env } from "@/server/env";
+import { PIX_VALIDITY_MINUTES } from "@/server/payments/types";
 import { PROVISIONAL_CANCELLATION_RESPONSE_DAYS } from "@/server/services/cancellation-requests";
 import { ARREPENDIMENTO_DAYS, DEFAULT_REFUND_POLICY } from "@/server/services/refunds";
 
@@ -69,14 +70,14 @@ export function helpTopics(): HelpTopic[] {
           question: "Como eu compro um ingresso?",
           answer: [
             "Na página do evento, escolha o tipo e a quantidade de ingressos e toque em comprar. Você precisa estar com a conta criada e o e-mail confirmado.",
-            `Os ingressos ficam reservados por ${plural(reservationMinutes, "minuto", "minutos")} enquanto você paga, com uma contagem regressiva na tela. Nesse tempo, o preço não muda.`,
+            `Os ingressos ficam reservados por ${plural(reservationMinutes, "minuto", "minutos")} enquanto você paga, com uma contagem regressiva na tela. Ao gerar o PIX, o prazo passa a ser de pelo menos ${PIX_VALIDITY_MINUTES} minutos. Nesse tempo, o preço não muda.`,
           ],
         },
         {
           id: "formas-de-pagamento",
           question: "Quais são as formas de pagamento?",
           answer: [
-            "PIX e cartão, pelo Mercado Pago. O pagamento acontece no ambiente do próprio Mercado Pago: a TICKET24 não recebe nem guarda os dados do seu cartão.",
+            "PIX e cartão, pelo Mercado Pago. No PIX, o QR code e o código copia e cola aparecem aqui no site. No cartão, o pagamento acontece no ambiente do próprio Mercado Pago: a TICKET24 não recebe nem guarda os dados do seu cartão.",
           ],
         },
         {
@@ -103,7 +104,7 @@ export function helpTopics(): HelpTopic[] {
           id: "pix-expirou",
           question: "O código PIX expirou antes de eu pagar. E agora?",
           answer: [
-            `O código PIX vale enquanto os ingressos estão reservados, os mesmos ${plural(reservationMinutes, "minuto", "minutos")} da contagem na tela. Depois disso o banco não aceita mais o pagamento e nada é cobrado.`,
+            `O código PIX vale por cerca de ${PIX_VALIDITY_MINUTES} minutos depois de gerado, e os ingressos ficam reservados durante a contagem na tela. Depois disso, não pague o código.`,
             "Volte à página do evento e faça um pedido novo, que gera outro código. Se você pagou no último instante, veja a pergunta sobre pedido expirado logo abaixo.",
           ],
           links: [{ href: "#pedido-expirou", label: "O meu pedido expirou" }],
