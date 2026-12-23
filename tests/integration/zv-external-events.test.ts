@@ -30,6 +30,7 @@ import {
   getPublicExternalEvent,
   isIndexableExternal,
   listExternalSitemapEntries,
+  countPublicExternalEvents,
   listPublicExternalEvents,
   normalizeExternalInput,
   recordExternalOutboundClick,
@@ -38,7 +39,7 @@ import {
   titleSimilarity,
 } from "@/server/services/external-events";
 import { adminStats } from "@/server/services/reports";
-import { busiestCitySlug, getPublicCity, listCities, searchEvents } from "@/server/services/catalog";
+import { busiestCitySlug, cityOverview, getPublicCity, listCities, searchEvents } from "@/server/services/catalog";
 import { suggestSearch } from "@/server/services/search";
 import { readLocalUpload } from "@/server/storage";
 import { db, makeEvent, makeOrg, makeUser, resetDb } from "../support/fixtures";
@@ -682,6 +683,11 @@ describe("evento com horário extraído do local", () => {
     expect(await busiestCitySlug(db, NOW)).toBeNull();
     for (const e of await db.externalEvent.findMany()) await adminReviewExternalEvent(db, admin, e.id, "PUBLISHED");
     expect(await busiestCitySlug(db, NOW)).toBe("franca-sp");
+    // O panorama (/cidades) e o total da página da cidade contam os externos, sem o limite da lista.
+    const cityRow = (await cityOverview(db, NOW)).find((c) => c.slug === "franca-sp")!;
+    expect(cityRow.events).toBe(2);
+    expect(await listPublicExternalEvents(db, { cityId: cityRow.id, take: 1 }, NOW)).toHaveLength(1);
+    expect(await countPublicExternalEvents(db, { cityId: cityRow.id }, NOW)).toBe(2);
   });
 });
 

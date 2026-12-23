@@ -400,8 +400,8 @@ export async function listCities(db: Db, opts: { now?: Date } = {}) {
 export const publicCitiesOfRequest = cache((db: Db) => listCities(db));
 export const categoriesOfRequest = cache((db: Db) => listCategories(db));
 
-/** Cidade com mais eventos públicos (próprios e externos); empate pelo slug. null sem eventos. */
-export async function busiestCitySlug(db: Db, now = new Date()): Promise<string | null> {
+/** Eventos públicos por cidade (próprios, pelo local se houver, mais os externos). */
+async function publicEventCountsByCity(db: Db, now: Date): Promise<Map<string, number>> {
   const [native, external] = await Promise.all([
     db.event.findMany({ where: publicEventWhere(now), select: { cityId: true, venue: { select: { cityId: true } } } }),
     db.externalEvent.groupBy({ by: ["cityId"], where: { AND: [publicExternalWhere(now), { cityId: { not: null } }] }, _count: { _all: true } }),
@@ -410,6 +410,12 @@ export async function busiestCitySlug(db: Db, now = new Date()): Promise<string 
   const add = (id: string | null | undefined, n: number) => id && count.set(id, (count.get(id) ?? 0) + n);
   for (const e of native) add(e.venue?.cityId ?? e.cityId, 1);
   for (const g of external) add(g.cityId, g._count._all);
+  return count;
+}
+
+/** Cidade com mais eventos públicos (próprios e externos); empate pelo slug. null sem eventos. */
+export async function busiestCitySlug(db: Db, now = new Date()): Promise<string | null> {
+  const count = await publicEventCountsByCity(db, now);
   if (!count.size) return null;
   const max = Math.max(...count.values());
   const top = [...count].filter(([, n]) => n === max).map(([id]) => id);
@@ -607,15 +613,7 @@ export async function recommendedEvents(db: Db, userId: string, limit = 4, now =
 
 /** Panorama de /cidades: cidades com evento no ar e quantos eventos nativos futuros há em cada uma. */
 export async function cityOverview(db: Db, now = new Date()) {
-  const [cities, events] = await Promise.all([
-    listCities(db, { now }),
-    db.event.findMany({ where: publicEventWhere(now), select: { cityId: true, venue: { select: { cityId: true } } } }),
-  ]);
-  const counts = new Map<string, number>();
-  for (const e of events) {
-    const id = e.venue?.cityId ?? e.cityId;
-    if (id) counts.set(id, (counts.get(id) ?? 0) + 1);
-  }
+  const [cities, counts] = await Promise.all([listCities(db, { now }), publicEventCountsByCity(db, now)]);
   return cities.map((c) => ({ id: c.id, slug: c.slug, name: c.name, state: c.state, isFeatured: c.isFeatured, events: counts.get(c.id) ?? 0 }));
 }
 

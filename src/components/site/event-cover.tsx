@@ -41,7 +41,7 @@ export function EventCover({
   if (fit === "poster")
     return (
       <>
-        <CoverLayer url={url} alt="" hidden sizes={sizes} priority={priority} className="scale-110 object-cover opacity-70 blur-2xl" />
+        <CoverLayer url={url} alt="" hidden sizes={sizes} priority={priority} className="scale-150 object-cover brightness-75 blur-2xl" />
         <CoverLayer url={url} alt={alt} sizes={sizes} priority={priority} className={cn("object-contain", className)} />
       </>
     );

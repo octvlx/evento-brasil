@@ -12,7 +12,7 @@ import { db } from "@/server/db";
 import { cityCategorySlugs, cityShowcase, getPublicCity, listCategories, searchEvents, type DateFilter } from "@/server/services/catalog";
 import { cn } from "@/lib/utils";
 import { ExternalEventsSection } from "@/components/site/external-event-card";
-import { featuredExternalEvents, listPublicExternalEvents } from "@/server/services/external-events";
+import { featuredExternalEvents, countPublicExternalEvents, listPublicExternalEvents } from "@/server/services/external-events";
 
 type CitySearch = { categoria?: string; data?: string };
 
@@ -151,13 +151,15 @@ function CityAgenda({ slug, cityName, state, categories }: { slug: string; cityN
 
 async function Showcase({ slug, cityName }: { slug: string; cityName: string }) {
   const city = await db.city.findUnique({ where: { slug }, select: { id: true } });
-  const [{ total, featured, shelves }, externalFeatured, external] = await Promise.all([
+  const [{ total, featured, shelves }, externalFeatured, external, externalTotal] = await Promise.all([
     cityShowcase(db, slug),
     city ? featuredExternalEvents(db, { cityId: city.id, limit: 5 }) : [],
     city ? listPublicExternalEvents(db, { cityId: city.id, take: 8 }) : [],
+    // A lista mostra só os 8 primeiros; o número da página conta todos, como em /cidades.
+    city ? countPublicExternalEvents(db, { cityId: city.id }) : 0,
   ]);
   if (!total && !external.length) return <EventGrid events={[]} emptyText={`Ainda não há eventos publicados em ${cityName}. Volte em breve!`} />;
-  const count = total + external.length;
+  const count = total + externalTotal;
   return (
     <>
       <p className="mb-8 text-muted-foreground">{count === 1 ? "1 evento publicado" : `${count} eventos publicados`}</p>
@@ -177,13 +179,14 @@ async function Showcase({ slug, cityName }: { slug: string; cityName: string }) 
 
 async function FilteredResults({ slug, cityName, categoria, data }: { slug: string; cityName: string; categoria?: string; data?: DateFilter }) {
   const city = await db.city.findUnique({ where: { slug }, select: { id: true } });
-  const [res, external] = await Promise.all([
+  const [res, external, externalTotal] = await Promise.all([
     searchEvents(db, { citySlug: slug, categorySlug: categoria, date: data }),
     // Mesmos filtros nos externos (com categoria nenhum aparece: a fonte não informa).
     city ? listPublicExternalEvents(db, { cityId: city.id, categorySlug: categoria, date: data, take: 12 }) : [],
+    city ? countPublicExternalEvents(db, { cityId: city.id, categorySlug: categoria, date: data }) : 0,
   ]);
   const more = new URLSearchParams(Object.entries({ cidade: slug, categoria, data }).filter(([, v]) => v) as [string, string][]);
-  const found = res.total + external.length;
+  const found = res.total + externalTotal;
   return (
     <>
       <p className="mb-6 text-muted-foreground" aria-live="polite">
@@ -191,10 +194,10 @@ async function FilteredResults({ slug, cityName, categoria, data }: { slug: stri
       </p>
       {(res.total > 0 || !external.length) && <EventGrid events={res.events} emptyText={`Nenhum evento em ${cityName} com esses filtros. Tente outro dia ou categoria.`} />}
       <ExternalEventsSection events={external} title={res.total ? `Também em ${cityName} (ingressos em outros sites)` : `Em ${cityName} (ingressos em outros sites)`} />
-      {res.pageCount > 1 && (
+      {(res.pageCount > 1 || externalTotal > external.length) && (
         <div className="mt-10 text-center">
           <Link href={`/eventos?${more}`} className={buttonVariants({ variant: "outline" })}>
-            Ver todos os {res.total} eventos <ArrowRight aria-hidden />
+            Ver todos os {found} eventos <ArrowRight aria-hidden />
           </Link>
         </div>
       )}

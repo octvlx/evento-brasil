@@ -784,6 +784,12 @@ export async function listPublicExternalEvents(db: Db, filter: ExternalListFilte
   });
 }
 
+/** Total da mesma lista, sem o limite de itens exibidos. */
+export async function countPublicExternalEvents(db: Db, filter: ExternalListFilter = {}, now = new Date()) {
+  const where = externalListWhere(filter, now);
+  return where ? db.externalEvent.count({ where }) : 0;
+}
+
 export const EXTERNAL_PAGE_SIZE = 12;
 
 /** Resultados paginados da busca (seção de eventos externos com "Anterior/Próxima"). */

@@ -38,7 +38,7 @@ export function ExternalEventCard({ event, className, outbound, priority, imageS
   const body = (
     <>
       {/* Cartaz inteiro e sem nada por cima: a arte costuma trazer o nome e a data. */}
-      <div className={cn("relative aspect-square overflow-hidden", event.coverImageUrl ? "bg-night" : "bg-hero")}>
+      <div className={cn("relative aspect-square overflow-hidden", event.coverImageUrl ? "bg-cover-wait" : "bg-hero")}>
         {event.coverImageUrl ? (
           <EventCover src={event.coverImageUrl} alt="" priority={priority} sizes={imageSizes} fit="poster" className="transition duration-500 group-hover:scale-[1.03] motion-reduce:group-hover:scale-100" />
         ) : (

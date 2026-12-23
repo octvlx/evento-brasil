@@ -177,7 +177,7 @@ async function EventContent({ params }: { params: Promise<{ slug: string }> }) {
           </li>
         </ol>
       </nav>
-      <div className="relative aspect-[16/9] overflow-hidden rounded-3xl sm:aspect-[21/9]">
+      <div className="relative aspect-[16/9] overflow-hidden rounded-3xl bg-cover-wait sm:aspect-[21/9]">
         <EventCover src={event.coverImageUrl} alt={`Imagem do evento ${event.title}`} priority sizes={COVER_SIZES} />
         <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent" />
         <div className="absolute bottom-0 p-5 text-white sm:p-8">
