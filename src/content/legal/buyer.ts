@@ -22,7 +22,7 @@ export const BUYER_TERMS: LegalDocument = {
             "Organizador: pessoa ou empresa que cria o evento, define preços, lotes e regras, e é responsável por realizá-lo.",
             "Comprador: quem paga o pedido.",
             "Titular: quem detém o ingresso. É o comprador, salvo nominação a outra pessoa ou transferência.",
-            "Ingresso: direito de acesso ao evento, representado por um QR code dinâmico vinculado à conta do titular.",
+            "Ingresso: direito de acesso ao evento, representado por um QR code vinculado à conta do titular.",
           ],
         },
       ],
@@ -64,9 +64,10 @@ export const BUYER_TERMS: LegalDocument = {
     {
       title: "6. Ingressos e entrada no evento",
       blocks: [
-        "Os ingressos ficam em Meus ingressos. A entrada é feita pelo QR code dinâmico exibido no site, que muda a cada poucos segundos, ou pelo cartão da carteira digital (Apple Wallet ou Google Wallet), quando disponível.",
-        "Capturas de tela, impressões, fotos e o PDF do ingresso não dão acesso ao evento: o QR que vale é o exibido ao vivo na sua conta. Por isso, leve o celular com bateria e, de preferência, abra o ingresso antes de chegar.",
-        "Cada ingresso dá direito a uma única entrada. A primeira leitura válida na portaria registra o uso, e leituras seguintes do mesmo ingresso são recusadas.",
+        "Os ingressos ficam em Meus ingressos. A entrada é feita pelo QR code dinâmico exibido na página do ingresso, que muda a cada poucos segundos. O cartão salvo na carteira digital (Apple Wallet ou Google Wallet) serve como comprovante; o QR do Google Wallet só vale na entrada quando a página do ingresso informar.",
+        "Em regra, capturas de tela, impressões, fotos e o PDF do ingresso não dão acesso ao evento: o QR que vale é o exibido ao vivo na sua conta. Por isso, leve o celular com bateria e, de preferência, abra o ingresso antes de chegar.",
+        "Exceção: em alguns eventos, o organizador escolhe aceitar o PDF com QR fixo. Nesses casos, a página do evento e a do ingresso informam, e você pode entrar com o QR da página do ingresso ou com o do PDF, impresso ou na tela do celular. Quem apresentar primeiro uma cópia do PDF pode entrar no seu lugar: não compartilhe o arquivo nem publique fotos dele.",
+        "Cada ingresso dá direito a uma única entrada. A primeira leitura válida na portaria registra o uso, e leituras seguintes do mesmo ingresso são recusadas, seja pelo QR dinâmico ou pelo PDF. O QR de um ingresso reembolsado ou cancelado, e o que você tinha antes de transferir o ingresso, não valem na entrada, mesmo em PDF já impresso.",
         "O organizador pode pedir documento de identidade na entrada e aplicar as regras de acesso do evento informadas na página do evento.",
       ],
     },
