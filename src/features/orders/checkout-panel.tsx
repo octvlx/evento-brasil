@@ -2,13 +2,14 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
-import { Copy, CreditCard, FlaskConical, Loader2, QrCode, TimerReset } from "lucide-react";
+import { Check, Copy, CreditCard, FlaskConical, Loader2, QrCode, TimerReset } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/primitives";
 import { cardMethodsText } from "@/lib/labels";
 import { cn } from "@/lib/utils";
 import { TermsReaccept } from "@/features/auth/terms-reaccept";
 import { simulatePaymentAction, startPaymentAction } from "./actions";
+import { PendingPoller } from "./order-actions";
 
 interface Props {
   orderId: string;
@@ -43,6 +44,29 @@ function useCountdown(target: string, initialNow: number) {
     return () => clearInterval(t);
   }, [target]);
   return Math.max(0, left);
+}
+
+function PixCode({ code }: { code: string }) {
+  const [copied, setCopied] = useState<boolean | null>(null);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
+  return (
+    <div className="space-y-2">
+      <p className="text-xs text-muted-foreground">PIX copia e cola</p>
+      <code className={cn("block rounded-xl bg-muted px-3 py-2.5 text-xs", copied === false ? "break-all select-all" : "truncate")}>{code}</code>
+      <Button type="button" variant="accent" className="w-full" onClick={copy}>
+        {copied ? <Check aria-hidden /> : <Copy aria-hidden />} {copied ? "Código copiado" : "Copiar código PIX"}
+      </Button>
+      <p className="sr-only" role="status">{copied ? "Código PIX copiado." : ""}</p>
+      {copied === false && <p className="text-xs text-warning">Não foi possível copiar. Selecione o código acima e copie.</p>}
+    </div>
+  );
 }
 
 export function CheckoutPanel({ orderId, expiresAt, initialNow, isSimulated, pendingPix, pendingCheckoutUrl, cardProcessing, termsPending, cardAvailable, maxInstallments }: Props) {
@@ -83,7 +107,7 @@ export function CheckoutPanel({ orderId, expiresAt, initialNow, isSimulated, pen
       if (method === "CREDIT_CARD") {
         if (res.data.status === "FAILED") setError("Pagamento recusado. Tente outro cartão ou pague com PIX.");
         else router.push(`/pedido/${orderId}`);
-      }
+      } else if (res.data.status === "FAILED") setError("Não foi possível gerar o PIX. Tente novamente ou pague com cartão.");
     });
 
   const simulate = (action: "approve" | "reject" | "expire") =>
@@ -133,6 +157,12 @@ export function CheckoutPanel({ orderId, expiresAt, initialNow, isSimulated, pen
             Acompanhar pedido
           </Button>
         </div>
+      ) : pendingPix && expired ? (
+        <div className="rounded-2xl border border-border p-5">
+          <h2 className="font-display text-lg font-bold">O código PIX venceu</h2>
+          <p className="mt-2 text-sm text-muted-foreground">Não pague este código. Se você já pagou, estamos conferindo a confirmação e esta página se atualiza sozinha.</p>
+          <PendingPoller orderId={orderId} />
+        </div>
       ) : pendingPix ? (
         <div className="space-y-4 rounded-2xl border border-border p-5">
           <h2 className="flex items-center gap-2 font-display text-lg font-bold">
@@ -142,23 +172,19 @@ export function CheckoutPanel({ orderId, expiresAt, initialNow, isSimulated, pen
             // eslint-disable-next-line @next/next/no-img-element
             <img src={pendingPix.qrDataUrl} alt="QR code PIX" className="mx-auto size-56 rounded-xl bg-white p-2" />
           )}
-          {pendingPix.copyPaste && (
-            <div>
-              <p className="mb-1 text-xs text-muted-foreground">PIX copia e cola</p>
-              <div className="flex gap-2">
-                <code className="min-w-0 flex-1 truncate rounded-xl bg-muted px-3 py-2.5 text-xs">{pendingPix.copyPaste}</code>
-                <Button type="button" variant="outline" size="icon" aria-label="Copiar código PIX" onClick={() => navigator.clipboard.writeText(pendingPix.copyPaste!)}>
-                  <Copy />
-                </Button>
-              </div>
-            </div>
-          )}
+          {pendingPix.copyPaste && <PixCode code={pendingPix.copyPaste} />}
           <p className="text-sm text-muted-foreground">
-            Assim que o banco confirmar, seus ingressos aparecem automaticamente. A confirmação vem do provedor de pagamento — não é preciso enviar comprovante.
+            Abra o app do seu banco, escaneie o QR code ou cole o código e pague. Depois volte para esta página: seus ingressos aparecem aqui sozinhos assim que o pagamento for confirmado. Não é preciso enviar comprovante.
           </p>
-          <Button variant="outline" className="w-full" onClick={() => router.push(`/pedido/${orderId}`)}>
-            Já paguei, acompanhar pedido
-          </Button>
+          {!isSimulated && (
+            <p className="text-xs text-muted-foreground">
+              O Mercado Pago pode enviar um e-mail de &quot;pagamento pendente&quot; quando o código é gerado. É normal: se você já pagou, ignore.
+            </p>
+          )}
+          <p className="flex items-center gap-2 text-sm font-semibold">
+            <Loader2 className="size-4 animate-spin text-secondary motion-reduce:animate-none" aria-hidden /> Aguardando o pagamento…
+          </p>
+          <PendingPoller orderId={orderId} />
         </div>
       ) : (
         <div className="space-y-3">
@@ -166,7 +192,7 @@ export function CheckoutPanel({ orderId, expiresAt, initialNow, isSimulated, pen
             <legend className="mb-2 text-sm font-semibold">Forma de pagamento</legend>
             {(
               [
-                ["PIX", isSimulated ? "PIX" : "PIX pelo Mercado Pago", isSimulated ? "Aprovação em segundos" : "Checkout seguro", QrCode],
+                ["PIX", "PIX", "Aprovação em segundos", QrCode],
                 [
                   "CREDIT_CARD",
                   isSimulated ? "Cartão de crédito (simulado)" : "Cartão pelo Mercado Pago",
@@ -211,7 +237,7 @@ export function CheckoutPanel({ orderId, expiresAt, initialNow, isSimulated, pen
           )}
           {termsRequired && <TermsReaccept checked={acceptTerms} onChange={setAcceptTerms} />}
           <Button size="lg" variant="accent" className="w-full" onClick={pay} disabled={pending || expired || (termsRequired && !acceptTerms)}>
-            {pending ? "Processando…" : !isSimulated ? "Continuar para Mercado Pago" : method === "PIX" ? "Gerar PIX" : "Pagar com cartão"}
+            {pending ? "Processando…" : method === "PIX" ? "Gerar PIX" : isSimulated ? "Pagar com cartão" : "Continuar para Mercado Pago"}
           </Button>
         </div>
       )}

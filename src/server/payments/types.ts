@@ -3,10 +3,11 @@ import type { Prisma } from "@/generated/prisma/client";
 // ou do corpo do webhook é confiável: o sistema sempre consulta `getPayment`.
 import { AppError } from "../errors";
 
-export type PaymentNotStartedReason = "PIX_UNAVAILABLE" | "CARD_UNAVAILABLE" | "ACCOUNT_NOT_CONNECTED" | "PRECHECK_FAILED";
+export type PaymentNotStartedReason = "PIX_UNAVAILABLE" | "PIX_REJECTED" | "CARD_UNAVAILABLE" | "ACCOUNT_NOT_CONNECTED" | "PRECHECK_FAILED";
 
 /**
- * Recusa ANTES de qualquer pedido de cobrança ao provedor (verificações prévias).
+ * Recusa ANTES de qualquer pedido de cobrança ao provedor (verificações prévias), ou PIX
+ * recusado por ele de forma definitiva (400/422, `PIX_REJECTED`).
  * Como nenhuma cobrança pode ter sido criada, a tentativa pode ser encerrada como
  * FAILED e outra tentativa é permitida — ao contrário de falhas durante a criação,
  * que continuam incertas até a reconciliação.
@@ -51,6 +52,12 @@ export class PaymentNotYetFoundError extends AppError {
 }
 
 export type ProviderMethod = "PIX" | "CREDIT_CARD";
+
+/**
+ * Validade do código PIX mostrado no site. 30 min é o mínimo que o Mercado Pago aceita em
+ * `date_of_expiration`; ao gerar o código, a reserva é estendida para durar o mesmo tempo.
+ */
+export const PIX_VALIDITY_MINUTES = 30;
 
 export type ProviderPaymentStatus = "PENDING" | "PAID" | "FAILED" | "EXPIRED" | "CANCELLED" | "REFUNDED" | "DISPUTED" | "CHARGED_BACK";
 
@@ -137,6 +144,11 @@ export interface PaymentProviderAdapter {
   readonly id: string;
   readonly isSimulated: boolean;
   readonly supportedMethods: readonly ProviderMethod[];
+  /**
+   * Opcional: validade mínima (ms) que o provedor aceita para um código PIX novo. A reserva
+   * do pedido é estendida até lá, para o código não valer mais do que os ingressos.
+   */
+  readonly minPixValidityMs?: number;
   createPayment(input: CreatePaymentInput): Promise<CreatedPayment>;
   getPayment(providerPaymentId: string, context?: { organizationId?: string; providerAccountId?: string }): Promise<ProviderPaymentSnapshot>;
   refundPayment(input: { providerPaymentId: string; amountCents: number; idempotencyKey: string; organizationId?: string }): Promise<RefundResult>;
