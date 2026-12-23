@@ -55,60 +55,61 @@ export default function HomePage() {
       {/* Nome e logo do site nos resultados do Google. */}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdHtml(siteJsonLd()) }} />
       <PlatformPixel />
-      {/* 1. Destaques logo abaixo do header, com uma introdução de uma linha. */}
-      <section aria-labelledby="destaques-titulo" className="mx-auto max-w-7xl px-4 pt-6 sm:px-6 sm:pt-8">
-        <div className="mb-4 flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
-          <div className="min-w-0 basis-full sm:flex-1 sm:basis-auto">
-            {/* Um H1 só: a linha pequena diz o que o site é (palavras de busca); a grande é a chamada da marca. */}
-            <h1>
-              {/* No celular, sem "perto de você": a linha cabe inteira, sem sobrar palavra sozinha. */}
-              <span className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                Ingressos para shows, festas e eventos<span className="hidden sm:inline"> perto de você</span>
-              </span>
-              <span className="mt-1 block font-display text-xl font-extrabold leading-tight sm:text-[2rem]">
-                Qual é o <span className="highlight-lime">rolê</span> de hoje?
-              </span>
-            </h1>
-            <h2 id="destaques-titulo" className="mt-1.5 text-sm font-semibold text-muted-foreground">
+      {/* 1. Apresentação, destaques e busca. No celular a busca vem antes dos destaques: o
+          cabeçalho de lá só tem a lupa, e o carrossel empurraria o campo para a segunda tela. */}
+      <div className="mx-auto flex max-w-7xl flex-col px-4 pt-6 sm:px-6 sm:pt-8">
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3 max-md:-order-2">
+          {/* Um H1 só: a linha pequena diz o que o site é (palavras de busca); a grande é a chamada da marca. */}
+          <h1 className="min-w-0 basis-full sm:flex-1 sm:basis-auto">
+            {/* No celular, sem "perto de você": a linha cabe inteira, sem sobrar palavra sozinha. */}
+            <span className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Ingressos para shows, festas e eventos<span className="hidden sm:inline"> perto de você</span>
+            </span>
+            <span className="mt-1 block font-display text-xl font-extrabold leading-tight sm:text-[2rem]">
+              Qual é o <span className="highlight-lime">rolê</span> de hoje?
+            </span>
+          </h1>
+          <Link href={PUBLISH_EVENT_INFO_HREF} className={buttonVariants({ variant: "accent", size: "sm" })}>
+            <Megaphone aria-hidden /> Publique seu evento
+          </Link>
+        </div>
+
+        <section aria-labelledby="destaques-titulo" className="mt-6 sm:mt-1.5">
+          <div className="mb-3 flex items-end justify-between gap-4 sm:mb-4">
+            <h2 id="destaques-titulo" className="text-sm font-semibold text-muted-foreground">
               Em destaque <span className="font-normal">· seleção da TICKET24</span>
             </h2>
-          </div>
-          {/* Celular: botão e "Ver todos" numa linha abaixo do título; a partir do tablet, no topo à direita. */}
-          <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:shrink-0 sm:flex-col sm:items-end sm:self-stretch">
-            <Link href={PUBLISH_EVENT_INFO_HREF} className={buttonVariants({ variant: "accent", size: "sm" })}>
-              <Megaphone aria-hidden /> Publique seu evento
-            </Link>
-            <Link href="/eventos" className="flex items-center gap-1 text-sm font-semibold text-secondary hover:underline">
+            <Link href="/eventos" className="flex shrink-0 items-center gap-1 text-sm font-semibold text-secondary hover:underline">
               Ver todos <ArrowRight className="size-4" aria-hidden />
             </Link>
           </div>
-        </div>
-        <Suspense fallback={<CarouselSkeleton />}>
-          <Featured />
-        </Suspense>
-      </section>
-
-      {/* 2. Busca compacta: um campo só (artista, evento, cidade, local ou "Rock em São Paulo"). */}
-      <section aria-labelledby="busca-titulo" className="mx-auto mt-6 max-w-7xl px-4 sm:px-6">
-        {/* Sem overflow-hidden: cortaria a lista de sugestões, que passa da borda do bloco. */}
-        <div className="bg-hero relative rounded-3xl px-3 py-3 sm:px-5 sm:py-4">
-          <div className="bg-dots pointer-events-none absolute inset-0 rounded-3xl" aria-hidden />
-          <p className="relative mx-auto mb-2 max-w-3xl font-display text-base font-bold leading-tight text-white sm:text-lg">
-            Encontre seu <span className="text-lime">próximo evento</span>
-          </p>
-          <h2 id="busca-titulo" className="sr-only">
-            Buscar eventos
-          </h2>
-          <Suspense fallback={<div className="mx-auto h-12 max-w-3xl rounded-xl bg-white/15" />}>
-            <SmartEventSearch variant="page" label="Buscar eventos, artistas, cidades ou locais" className="relative mx-auto max-w-3xl" />
+          <Suspense fallback={<CarouselSkeleton />}>
+            <Featured />
           </Suspense>
-          <div className="relative mx-auto mt-2.5 max-w-3xl">
-            <Suspense fallback={<div className="h-9" />}>
-              <HeroCategories />
+        </section>
+
+        {/* Busca compacta: um campo só (artista, evento, cidade, local ou "Rock em São Paulo"). */}
+        <section aria-labelledby="busca-titulo" className="mt-4 max-md:-order-1 sm:mt-6">
+          {/* Sem overflow-hidden: cortaria a lista de sugestões, que passa da borda do bloco. */}
+          <div className="bg-hero relative rounded-3xl px-3 py-3 sm:px-5 sm:py-4">
+            <div className="bg-dots pointer-events-none absolute inset-0 rounded-3xl" aria-hidden />
+            <p className="relative mx-auto mb-2 max-w-3xl font-display text-base font-bold leading-tight text-white sm:text-lg">
+              Encontre seu <span className="text-lime">próximo evento</span>
+            </p>
+            <h2 id="busca-titulo" className="sr-only">
+              Buscar eventos
+            </h2>
+            <Suspense fallback={<div className="mx-auto h-12 max-w-3xl rounded-xl bg-white/15" />}>
+              <SmartEventSearch variant="page" label="Buscar eventos, artistas, cidades ou locais" className="relative mx-auto max-w-3xl" />
             </Suspense>
+            <div className="relative mx-auto mt-2.5 max-w-3xl">
+              <Suspense fallback={<div className="h-9" />}>
+                <HeroCategories />
+              </Suspense>
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      </div>
 
       <Suspense fallback={null}>
         <NearbySection />
@@ -119,7 +120,7 @@ export default function HomePage() {
       </Suspense>
 
       <Section title="Neste fim de semana" subtitle="De sexta a domingo" href="/eventos?data=fim-de-semana">
-        <Suspense fallback={<EventGridSkeleton />}>
+        <Suspense fallback={<EventGridSkeleton rail />}>
           <Weekend />
         </Suspense>
       </Section>
@@ -128,25 +129,27 @@ export default function HomePage() {
         <FeaturedOrganizers />
       </Suspense>
 
-      <section className="mx-auto mt-16 max-w-7xl px-4 sm:px-6">
-        <div className="grid gap-4 sm:grid-cols-3">
+      <section className="mx-auto mt-10 max-w-7xl px-4 sm:mt-16 sm:px-6">
+        <div className="grid gap-3 sm:grid-cols-3 sm:gap-4">
           {[
             { icon: Zap, title: "PIX na hora", text: "Pague com PIX ou cartão e receba o ingresso assim que o pagamento é confirmado." },
             { icon: QrCode, title: "QR Code dinâmico", text: "O código do ingresso muda o tempo todo no seu celular: mais proteção contra cambismo e golpes. Alguns eventos também aceitam o PDF; a página do evento informa." },
             { icon: ShieldCheck, title: "Compra transparente", text: "Taxas exibidas antes do pagamento e política de reembolso clara em cada evento." },
           ].map(({ icon: Icon, title, text }) => (
-            <div key={title} className="rounded-2xl border border-border bg-card p-5 shadow-card">
-              <span className="mb-3 grid size-10 place-items-center rounded-xl bg-night text-lime">
+            <div key={title} className="flex gap-3 rounded-2xl border border-border bg-card p-4 shadow-card sm:block sm:p-5">
+              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-night text-lime">
                 <Icon className="size-5" aria-hidden />
               </span>
-              <h3 className="font-bold">{title}</h3>
-              <p className="mt-1 text-sm text-muted-foreground">{text}</p>
+              <div className="sm:mt-3">
+                <h3 className="font-bold">{title}</h3>
+                <p className="mt-1 text-sm text-muted-foreground">{text}</p>
+              </div>
             </div>
           ))}
         </div>
       </section>
 
-      <section className="mx-auto mt-16 max-w-7xl px-4 sm:px-6">
+      <section className="mx-auto mt-10 max-w-7xl px-4 sm:mt-16 sm:px-6">
         <div className="bg-hero relative overflow-hidden rounded-3xl p-8 text-white sm:p-12">
           <div className="bg-dots pointer-events-none absolute inset-0 rounded-3xl" aria-hidden />
           <div className="relative max-w-2xl">
@@ -177,7 +180,7 @@ export default function HomePage() {
 
 function Section({ title, subtitle, href, action, children }: { title: string; subtitle?: string; href?: string; action?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section className="mx-auto mt-14 max-w-7xl px-4 sm:px-6">
+    <section className="mx-auto mt-10 max-w-7xl px-4 sm:mt-14 sm:px-6">
       <div className="mb-5 flex items-end justify-between gap-4">
         <div>
           <h2 className="font-display text-xl font-extrabold sm:text-2xl">{title}</h2>
@@ -282,7 +285,7 @@ async function NearbySection() {
           ))}
         </FullRowsGrid>
       ) : (
-        <EventGrid events={events} emptyText={`Ainda não há eventos publicados em ${target.name}.`} />
+        <EventGrid rail events={events} emptyText={`Ainda não há eventos publicados em ${target.name}.`} />
       )}
     </Section>
   );
@@ -296,7 +299,7 @@ async function Recommended() {
   if (!events.length) return null;
   return (
     <Section title="Recomendados para você" subtitle="Com base nos eventos que você já comprou" href="/eventos">
-      <EventGrid events={events} emptyText="" />
+      <EventGrid rail events={events} emptyText="" />
     </Section>
   );
 }
@@ -369,7 +372,7 @@ async function Weekend() {
     events.length < WEEKEND_MAX
       ? without(await cachedWeekendExternalEvents(WEEKEND_MAX - events.length + skipExternal.size), skipExternal, WEEKEND_MAX - events.length)
       : [];
-  if (!external.length) return <EventGrid events={events} emptyText="Nenhum evento neste fim de semana ainda." />;
+  if (!external.length) return <EventGrid rail events={events} emptyText="Nenhum evento neste fim de semana ainda." />;
   return (
     <FullRowsGrid>
       {events.map((e) => (
@@ -388,10 +391,10 @@ const WEEKEND_MAX = 8;
 function CarouselSkeleton() {
   return (
     <div aria-busy="true" aria-label="Carregando destaques">
-      <div className="flex gap-5 overflow-hidden pb-1">
+      <div className="flex gap-3 overflow-hidden pb-1 md:gap-5">
         {Array.from({ length: 4 }, (_, i) => (
-          <div key={i} className={cn("w-full shrink-0 overflow-hidden rounded-2xl border border-border md:w-[calc((100%-1.25rem)/2)] lg:w-[calc((100%-2.5rem)/3)] xl:w-[calc((100%-3.75rem)/4)]", ["", "hidden md:block", "hidden lg:block", "hidden xl:block"][i])}>
-            <div className="aspect-[16/10] animate-pulse bg-muted" />
+          <div key={i} className={cn("w-[70%] shrink-0 overflow-hidden rounded-2xl border border-border sm:w-[45%] md:w-[calc((100%-1.25rem)/2)] lg:w-[calc((100%-2.5rem)/3)] xl:w-[calc((100%-3.75rem)/4)]", ["", "", "hidden lg:block", "hidden xl:block"][i])}>
+            <div className="aspect-square animate-pulse bg-muted" />
             <div className="space-y-2 p-4">
               <div className="h-3 w-1/3 animate-pulse rounded bg-muted" />
               <div className="h-5 w-4/5 animate-pulse rounded bg-muted" />

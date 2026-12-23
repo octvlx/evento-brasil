@@ -23,6 +23,21 @@ test("home: destaques acima de uma busca compacta, carrossel funcionando", async
   await expect(page.getByLabel("Selecionar cidade")).toHaveCount(0);
 });
 
+test("home no celular: busca antes dos destaques e vitrines em fileira, sem rolagem lateral da página", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  const featured = page.getByRole("region", { name: "Eventos em destaque" });
+  await expect(featured).toBeVisible();
+  const [h, s, f] = [await page.getByRole("heading", { level: 1 }).boundingBox(), await page.getByRole("region", { name: "Buscar eventos" }).boundingBox(), await featured.boundingBox()];
+  expect(h!.y).toBeLessThan(s!.y);
+  expect(s!.y).toBeLessThan(f!.y);
+  const nearby = page.locator("section").filter({ has: page.getByRole("heading", { name: /^Perto de você em/ }) });
+  const tops = await nearby.locator("h3").evaluateAll((els) => els.map((e) => Math.round(e.closest("a")!.getBoundingClientRect().top)));
+  expect(tops.length).toBeGreaterThan(1);
+  expect(new Set(tops).size).toBe(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+});
+
 test("header: frase com cidade, seleção sem navegar e busca só ao confirmar", async ({ page }) => {
   await page.goto("/");
   const input = headerSearch(page);

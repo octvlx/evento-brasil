@@ -3,11 +3,12 @@ import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import { connection } from "next/server";
 import Image from "next/image";
-import { ArrowRight, ChevronDown, UserPlus } from "lucide-react";
+import { ArrowRight, CheckCircle2, ChevronDown, UserPlus } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/primitives";
 import { commissionHeadline, PROMOTION_NAME, promotionLastDay } from "@/features/fees/policy";
 import { formatDateShort } from "@/lib/datetime";
+import eventsShot from "./eventos.webp";
 import doorShot from "./portaria.webp";
 import panelShot from "./painel.webp";
 import { PayoutSimulator } from "@/features/fees/payout-simulator";
@@ -78,6 +79,8 @@ export default function PublishEventPage() {
               </Link>
             </p>
           </div>
+          {/* Só no computador, onde sobra espaço à direita: no celular as telas vêm logo abaixo. */}
+          <HeroPhone />
         </div>
       </section>
 
@@ -176,6 +179,20 @@ export default function PublishEventPage() {
         </div>
         <OrganizerOriginCapture />
       </section>
+    </div>
+  );
+}
+
+/** Celular com o painel do organizador, saindo pela borda de baixo da abertura. */
+function HeroPhone() {
+  return (
+    <div className="absolute right-28 top-12 hidden w-72 xl:block">
+      <div className="overflow-hidden rounded-[2.5rem] border-8 border-black bg-card shadow-2xl ring-1 ring-white/20">
+        <Image src={eventsShot} alt="Painel do organizador no celular, com os ingressos vendidos de cada evento" sizes="288px" className="h-auto w-full" />
+      </div>
+      <p className="absolute -left-20 top-56 flex items-center gap-2 rounded-2xl bg-success px-4 py-3 font-bold text-white shadow-xl" aria-hidden>
+        <CheckCircle2 className="size-5" /> Entrada liberada
+      </p>
     </div>
   );
 }

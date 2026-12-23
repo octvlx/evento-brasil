@@ -150,7 +150,7 @@ export function EventCarousel({ label, children, loadMore }: { label: string; ch
         onPointerDown={() => setStopped(true)}
         onTouchStart={() => setStopped(true)}
         onWheel={(e) => Math.abs(e.deltaX) > Math.abs(e.deltaY) && setStopped(true)}
-        className="scrollbar-none flex snap-x snap-mandatory gap-5 overflow-x-auto overscroll-x-contain pb-1"
+        className="scrollbar-none -mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain scroll-px-4 px-4 pb-1 sm:-mx-6 sm:scroll-px-6 sm:px-6 md:mx-0 md:scroll-px-0 md:gap-5 md:px-0"
         data-testid="carousel-track"
       >
         {slides.map((slide, i) => (
@@ -158,15 +158,15 @@ export function EventCarousel({ label, children, loadMore }: { label: string; ch
             key={i}
             aria-roledescription="slide"
             aria-label={`${i + 1} de ${slides.length}`}
-            className="w-full shrink-0 snap-start md:w-[calc((100%-1.25rem)/2)] lg:w-[calc((100%-2.5rem)/3)] xl:w-[calc((100%-3.75rem)/4)]"
+            className="w-[70%] shrink-0 snap-start sm:w-[45%] md:w-[calc((100%-1.25rem)/2)] lg:w-[calc((100%-2.5rem)/3)] xl:w-[calc((100%-3.75rem)/4)]"
           >
             {slide}
           </li>
         ))}
       </ul>
 
-      {/* Controles sobrepostos: aparecer/sumir não desloca o layout. */}
-      <div className={cn("pointer-events-none absolute inset-x-0 top-[calc(50%-1.5rem)] flex -translate-y-1/2 justify-between px-1 sm:-mx-3", !overflowing && "hidden")}>
+      {/* Setas a partir do tablet; no celular desliza-se com o dedo e o card seguinte já aparece. */}
+      <div className={cn("pointer-events-none absolute inset-x-0 top-[calc(50%-1.5rem)] -mx-3 hidden -translate-y-1/2 justify-between px-1", overflowing && "md:flex")}>
         <CarouselButton label="Evento anterior" controls={`${id}-trilho`} onClick={() => manual(-1)}>
           <ChevronLeft className="size-5" aria-hidden />
         </CarouselButton>
