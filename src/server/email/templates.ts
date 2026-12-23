@@ -75,7 +75,8 @@ export function transactionalEmail(
     | "approval"
     | "event"
     | "organizer"
-    | "reminder",
+    | "reminder"
+    | "cart",
   title: string,
   lines: string[],
   url: string,
@@ -92,6 +93,7 @@ export function transactionalEmail(
     event: `Atualização importante sobre seu evento | ${BRAND.name}`,
     organizer: `Seu cadastro de organizador | ${BRAND.name}`,
     reminder: `Lembrete: seu evento está chegando | ${BRAND.name}`,
+    cart: `Seus ingressos estão esperando | ${BRAND.name}`,
   };
   const label =
     kind === "invitation"
@@ -100,6 +102,8 @@ export function transactionalEmail(
         ? "Abrir"
       : kind === "tickets" || kind === "reminder"
         ? "Visualizar meus ingressos"
+        : kind === "cart"
+          ? "Voltar ao evento"
         : "Ver detalhes";
   return {
     subject: subjects[kind],

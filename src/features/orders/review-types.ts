@@ -1,6 +1,8 @@
 import type { CreateOrderInput } from "@/features/schemas";
 export interface CheckoutReviewData {
   draftId: string; selection: CreateOrderInput; reviewHash: string | null; confirmed: boolean;
+  /** A pessoa pediu lembrete por e-mail se não concluir a compra. */
+  reminderConsent: boolean;
   readiness: { email: boolean; profile: boolean; address: boolean };
   /** Motivo (servidor) pelo qual a regra da meia-entrada barra a seleção atual; null se pode. */
   halfPriceNotice: string | null;

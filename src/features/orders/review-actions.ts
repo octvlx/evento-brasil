@@ -9,7 +9,7 @@ import { env } from "@/server/env";
 import { AppError, toActionResult } from "@/server/errors";
 import { rateLimit } from "@/server/rate-limit";
 import { clientIp } from "@/server/client-ip";
-import { createCheckoutDraft, prepareCheckoutReview, updateCheckoutDraft, confirmCheckoutReview } from "@/server/services/checkout-review";
+import { createCheckoutDraft, prepareCheckoutReview, updateCheckoutDraft, confirmCheckoutReview, setCheckoutReminderConsent } from "@/server/services/checkout-review";
 import type { CreateOrderInput } from "@/features/schemas";
 import { ATTR_COOKIE, decodeAttribution } from "./attribution";
 
@@ -58,5 +58,14 @@ export async function confirmCheckoutReviewAction(draftId: string, reviewHash: s
     const result = await confirmCheckoutReview(db, actor, draftId, reviewHash, await draftToken(draftId), { acceptTerms, ...client });
     refresh();
     return result;
+  });
+}
+
+/** Lembrete por e-mail se a compra não for concluída: só com o consentimento da pessoa. */
+export async function setCheckoutReminderAction(draftId: string, consent: boolean) {
+  const actor = await requireUser(`/checkout/revisao/${draftId}`);
+  return toActionResult(async () => {
+    await rateLimit(`checkout-reminder:${actor.id}`, 20, 60_000);
+    return setCheckoutReminderConsent(db, actor, draftId, consent === true, await draftToken(draftId));
   });
 }
