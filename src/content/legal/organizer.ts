@@ -116,7 +116,6 @@ export const ORGANIZER_TERMS: LegalDocument = {
     },
   ],
   reviewNotes: [
-    "Novo aceite: a seção 12 diz que a versão nova será apresentada ao organizador para aceite, mas o sistema só registra o aceite no cadastro da organização (ou no reenvio de cadastro recusado). Falta o fluxo para as organizações já cadastradas; avaliar também se a versão nova vale para elas sem esse aceite.",
     "PDF com QR fixo (seção 8): confirmar a redação do risco assumido pelo organizador e o efeito perante o comprador que perder a entrada por uma cópia.",
     "Organizador como controlador independente (e não operador) dos dados dos participantes: confirmar a qualificação e se é preciso um acordo de tratamento de dados à parte.",
     "Cobrança de saldo devedor não compensado e indenização (seção 11): avaliar a redação e se cabe cláusula penal ou garantia.",

@@ -1,5 +1,7 @@
 import { crc32, deflateSync } from "node:zlib";
 import { expect, test, type Page } from "@playwright/test";
+import { randomUUID } from "node:crypto";
+import pg from "pg";
 import { login, USERS } from "./helpers";
 
 /** PNG de cor sólida (a galeria exige pelo menos 600 px no lado menor). */
@@ -182,4 +184,47 @@ test("evento publicado com vendas: edição pelo assistente sem autosave e com a
   await expect(page.getByRole("button", { name: /Publicar evento|Enviar para publicação/ })).toHaveCount(0);
   await page.getByRole("link", { name: "Voltar para a gestão" }).click();
   await expect(page).toHaveURL(/\/editar$/);
+});
+
+/** Produtor, organização aprovada e rascunho pronto, copiados do seed, sem aceite dos Termos para organizadores. */
+async function orgWithoutTerms() {
+  const id = randomUUID();
+  const email = `sem-termos-${id}@demo.eventobrasil.test`;
+  const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+  await client.connect();
+  try {
+    const clone = (table: string, from: string, args: unknown[], over: Record<string, unknown>) =>
+      client.query(`INSERT INTO "${table}" SELECT (jsonb_populate_record(t, $1::jsonb)).* FROM "${table}" t WHERE ${from} LIMIT 1`, [JSON.stringify(over), ...args]);
+    await clone("User", `email = $2`, [USERS.producer], { id, email, cpfHash: null, googleSubject: null });
+    const slug = "festival-litoral-sonoro%";
+    await clone("Organization", `id = (SELECT "organizationId" FROM "Event" WHERE slug LIKE $2 LIMIT 1)`, [slug], { id, slug: id, name: "Organização sem aceite" });
+    await clone("OrganizationMember", `role = 'OWNER'`, [], { id, organizationId: id, userId: id });
+    await clone("Event", `slug LIKE $2`, [slug], { id, slug: id, title: "Rascunho sem aceite", organizationId: id, status: "DRAFT", publishedAt: null, locationType: "ONLINE", onlineUrl: "https://exemplo.com/live", venueId: null });
+    await clone("TicketType", `"eventId" = (SELECT id FROM "Event" WHERE slug LIKE $2 LIMIT 1)`, [slug], { id, eventId: id });
+    // Etapas concluídas, como todo rascunho criado pelo assistente.
+    await client.query(
+      `INSERT INTO "AuditLog" (id, "actorUserId", "organizationId", action, "entityType", "entityId", metadata) VALUES ($1, $1, $1, 'event.wizard_progress', 'Event', $1, $2::jsonb)`,
+      [id, JSON.stringify({ completed: [1, 2, 3, 4, 5], lastStep: 6 })],
+    );
+  } finally {
+    await client.end();
+  }
+  return { id, email };
+}
+
+test("Termos para organizadores pendentes: revisão bloqueia publicar até o aceite", async ({ page }) => {
+  const { id, email } = await orgWithoutTerms();
+  await login(page, email, `/organizador/eventos/novo?evento=${id}&etapa=6`);
+  await expect(page.getByRole("heading", { name: "Revisão e publicação" })).toBeVisible();
+  const publish = page.getByRole("button", { name: /Publicar evento|Enviar para publicação/ });
+  const pending = page.getByRole("list", { name: "Pendências" }).getByText(/Falta aceitar a versão atual dos Termos para organizadores/);
+  await expect(pending).toBeVisible();
+  await expect(publish).toBeDisabled();
+
+  await page.getByRole("checkbox", { name: /Li e aceito os Termos para organizadores/ }).check();
+  await page.getByRole("button", { name: "Aceitar termos" }).click();
+  await expect(pending).toHaveCount(0);
+  await expect(publish).toBeEnabled();
+  await publish.click();
+  await page.waitForURL(/\/organizador\/eventos\/[^/]+\/editar$/);
 });
